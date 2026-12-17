@@ -19,7 +19,7 @@ internal interface LibMpv : Library {
 
 /** One handle per playback session. All native calls run on the owning playback thread. */
 class Mpv(private val platform: Platform, private val windowId: Long? = null, private val headless: Boolean = false) : MediaEngine {
-    private val lib = Native.load(platform.mpv, LibMpv::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8"))
+    private val lib = Native.load(platform.runtimeLibrary(), LibMpv::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8"))
     private var context: Pointer? = null
     private var lastDecoder: String? = null
     private var loaded = false
@@ -39,6 +39,17 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
     private fun command(vararg args: String) {
         val status = lib.mpv_command(handle, StringArray(args, "UTF-8"))
         check(status >= 0) { "libmpv command ${args.first()} failed ($status)" }
+    }
+
+    fun probe(): String {
+        check(headless && context == null)
+        context = checkNotNull(lib.mpv_create())
+        option("config", "no")
+        option("load-scripts", "no")
+        option("vo", "null")
+        option("ao", "null")
+        check(lib.mpv_initialize(handle) >= 0)
+        return checkNotNull(property("mpv-version")) + " FFmpeg " + checkNotNull(property("ffmpeg-version"))
     }
 
     override fun play(request: PlaybackRequest) {
@@ -126,6 +137,16 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
         Control.LaterSubtitle -> command("add", "sub-delay", "0.05")
     }
 
+    override fun adjust(change: Adjust) {
+        val value = change.value
+        when (change.parameter) {
+            Parameter.SeekMs -> command("seek", (value.coerceAtLeast(0.0) / 1000).toString(), "absolute+exact")
+            Parameter.Rate -> command("set", "speed", value.coerceIn(0.25, 4.0).toString())
+            Parameter.Volume -> command("set", "volume", (value.coerceIn(0.0, 1.0) * 100).toString())
+            Parameter.Paused -> command("set", "pause", if (value > 0.0) "yes" else "no")
+        }
+    }
+
     override fun poll(): PlaybackState {
         // mpv_event begins with event_id, error, reply_userdata and data on both 64-bit ABIs.
         while (true) {
@@ -148,7 +169,10 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
         }
         fun ms(key: String) = ((property(key)?.toDoubleOrNull() ?: 0.0) * 1000).toLong()
         return PlaybackState(ms("time-pos"), ms("duration"), property("pause") == "yes",
-            decoder, finished || property("eof-reached") == "yes")
+            decoder, finished || property("eof-reached") == "yes",
+            property("speed")?.toDoubleOrNull() ?: 1.0,
+            if (property("mute") == "yes") 0.0 else (property("volume")?.toDoubleOrNull() ?: 100.0) / 100,
+            property("seekable") == "yes")
     }
 
     override fun close() {

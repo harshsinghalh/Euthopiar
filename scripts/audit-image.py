@@ -37,7 +37,7 @@ def audit(path, linux, env):
             raise ValueError(f"Debug dependency in {path}")
     print(f"Audited {path.name}")
 
-def prepare(root):
+def prepare(root, external_mpv=None):
     system = platform.system()
     if system not in ("Linux", "Windows"):
         raise ValueError(system)
@@ -95,6 +95,11 @@ def prepare(root):
             audit(binary, linux, env)
     if linux:
         audit(root / "bin/Euthopiar", True, env)
+    elif external_mpv:
+        if list(root.rglob("libmpv-2.dll")):
+            raise ValueError("Unexpected bundled test-only runtime")
+        audit(external_mpv.resolve(strict=True), False, env)
+        print("Development build requires external libmpv-2.dll")
     elif not list(root.rglob("libmpv-2.dll")):
         raise ValueError("Missing Windows libmpv-2.dll")
     print(f"Staged {system} {arch}")
@@ -110,5 +115,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("image",type=Path)
     parser.add_argument("--checksums",action="store_true")
+    parser.add_argument("--external-mpv", type=Path)
     options = parser.parse_args()
-    (sums if options.checksums else prepare)(options.image.resolve(strict=True))
+    if options.checksums:
+        sums(options.image.resolve(strict=True))
+    else:
+        prepare(options.image.resolve(strict=True), options.external_mpv)

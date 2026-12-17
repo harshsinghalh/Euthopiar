@@ -60,7 +60,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libmpv2 libgtk-3-0t64 ffmpeg zstd xvfb xauth xdotool rpm
+          sudo apt-get install -y libmpv2 libgtk-3-0t64 ffmpeg zstd xvfb xauth xdotool rpm dbus-daemon libglib2.0-bin
       - name: Build, exercise libmpv and audit development packages
         if: runner.os == 'Linux'
         env:
@@ -72,20 +72,22 @@ jobs:
           xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/installed/usr/bin/euthopiar"
           appimage=$(realpath desktop/build/packages/*/*.AppImage)
           (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract)
-          xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/squashfs-root/AppRun" --offline
+          EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/squashfs-root/AppRun" --offline
       - name: Verify temporary Windows media dependencies
         if: runner.os == 'Windows'
         run: python tests/stress/windows_runtime.py
-      - name: Windows compile and runtime image check
+      - name: Prepare WiX and native audit tools
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          .\desktop\gradlew.bat -p desktop testClasses createDistributable --max-workers=2
-          if ($LASTEXITCODE) { throw 'Windows build failed' }
-          python tests/stress/schema.py
-          if ($LASTEXITCODE) { throw 'Room schema check failed' }
-          .\desktop\gradlew.bat -p desktop test --max-workers=2
-          if ($LASTEXITCODE) { throw 'Windows verification failed' }
+        run: .\scripts\setup-windows-tools.ps1
+      - name: Build Windows development packages with an external media runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\scripts\build-windows.ps1 -Development -RuntimeDirectory $env:EUTHOPIAR_MPV_TEST_DIR
+      - name: Check per-user MSI install and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\tests\stress\windows-install.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -93,8 +95,15 @@ jobs:
           path: |
             desktop/build/reports/tests/
             desktop/build/compose-reports/
-            desktop/build/packages/
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Euthopiar-development-${{ matrix.os }}
+          path: |
+            desktop/build/packages/
+            desktop/build/*/packages/
+          if-no-files-found: error
+          retention-days: 14
 
   linux-lab:
     if: github.event_name == 'workflow_dispatch' && inputs.platform_lab

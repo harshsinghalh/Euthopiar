@@ -13,9 +13,28 @@ enum class Platform(val decoders: List<String>, val mpv: String) {
     Linux(listOf("vaapi", "nvdec", "vulkan", "vdpau", "no"), "libmpv.so.2"),
     Windows(listOf("d3d11va", "d3d11va-copy", "dxva2-copy", "no"), "libmpv-2");
 
+    fun integration(selection: Selection, send: (PlayerCommand) -> Boolean): MediaIntegration? =
+        when (this) {
+            Linux -> LinuxMedia.open(selection, send)
+            Windows -> WindowsInhibitor()
+        }
+
     fun mediaEngine(windowId: Long): MediaEngine = when (this) {
         Linux -> PlaybackWorker(windowId)
         Windows -> Mpv(this, windowId)
+    }
+
+    fun runtimeLibrary(): String {
+        if (this != Windows) return mpv
+        val explicit = System.getenv("EUTHOPIAR_MPV_DIR")?.takeIf { it.isNotBlank() }
+        val directory = explicit?.let { Path.of(it) }
+            ?: System.getProperty("jpackage.app-path")?.let { Path.of(it).parent }
+            ?: return mpv
+        val library = directory.resolve("libmpv-2.dll")
+        if (!directory.isAbsolute || !Files.isRegularFile(library, NOFOLLOW_LINKS)) {
+            throw UnsatisfiedLinkError("A trusted libmpv-2.dll is required in EUTHOPIAR_MPV_DIR or beside the app")
+        }
+        return library.toString()
     }
 
     fun configure() {

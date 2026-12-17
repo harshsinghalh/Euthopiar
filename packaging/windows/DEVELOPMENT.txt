@@ -1,0 +1,17 @@
+Euthopiar for Windows | Development build only
+
+Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user.
+
+These unsigned test packages use an external media runtime. They do not contain
+a codec pack. Before playback, set the user environment variable EUTHOPIAR_MPV_DIR
+to the absolute directory of a trusted libmpv-2.dll and its dependencies matching
+the package architecture. Restart Euthopiar after changing this variable.
+A portable installation can also load that library beside Euthopiar.exe.
+Do not copy DLLs into Windows system directories.
+
+Run Euthopiar.exe --check-runtime to check SQLite and libmpv without opening
+the application or your profile. Exit code 0 indicates both initialized.
+Code 2 indicates a native library load failure. Code 3 indicates initialization failed.
+
+Review docs/conversion-ledger.md before testing. The full Android feature set
+is still being ported. Use a separate profile for testing.

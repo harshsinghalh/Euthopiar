@@ -20,8 +20,9 @@ import kotlinx.coroutines.*
 @Composable
 fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
     val canvas = remember { Canvas().apply { background = java.awt.Color.BLACK; isFocusable = false } }
-    var current by remember { mutableStateOf<PlaybackState?>(null) }
+    var current by remember(selection) { mutableStateOf<PlaybackState?>(null) }
     LaunchedEffect(selection) {
+        var next: Selection? = null
         try {
             withTimeout(5000) { while (!canvas.isDisplayable) delay(25) }
             val handle = Native.getComponentID(canvas)
@@ -32,18 +33,42 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
                     if (selection.local != null) engine.play(PlaybackRequest(selection.local.toString(), positionMs = start, offline = true))
                     else engine.play(PlaybackRequest(requireNotNull(source.playableDirectUrl), source.headers, start,
                         source.externalSubtitles.firstOrNull()?.url))
-                    var tick = 0
-                    while (isActive && !s.stopping) {
-                        s.commands.tryReceive().getOrNull()?.let(engine::control)
-                        val state = engine.poll()
-                        if (!state.finished && state.durationMs > 0 &&
-                            (current?.durationMs == 0L || current?.paused != state.paused)) {
-                            s.trackers.send(selection, state, if (state.paused) "pause" else "start")
+                    SystemMedia { s.platform.integration(selection) { s.commands.trySend(it).isSuccess } }.use { controls ->
+                        var tick = 0
+                        while (isActive && !s.stopping) {
+                            when (val action = s.commands.tryReceive().getOrNull()) {
+                                is Control -> engine.control(action)
+                                is Adjust -> engine.adjust(action)
+                                Navigate.Stop -> break
+                                Navigate.Quit -> { s.exiting = true; break }
+                                Navigate.Raise -> java.awt.EventQueue.invokeLater {
+                                    javax.swing.SwingUtilities.getWindowAncestor(canvas)?.let { it.toFront(); it.requestFocus() }
+                                }
+                                Navigate.Next, Navigate.Previous -> {
+                                    val episode = selection.neighbor(if (action == Navigate.Next) 1 else -1) ?: continue
+                                    engine.adjust(Adjust(Parameter.Paused, 1.0))
+                                    current?.let { controls.update(it.copy(paused = true)) }
+                                    val streams = s.catalog.streams(s.addons, selection.item, episode)
+                                    val match = streams.firstOrNull { it.addonId == source.addonId && it.quality == source.quality }
+                                        ?: streams.firstOrNull { it.addonId == source.addonId } ?: streams.firstOrNull()
+                                    if (match == null) {
+                                        s.warning = "No direct sources for this episode. Check your addons."
+                                    } else next = selection.copy(episode = episode, source = match)
+                                    break
+                                }
+                                null -> Unit
+                            }
+                            val state = engine.poll()
+                            controls.update(state)
+                            if (!state.finished && state.durationMs > 0 &&
+                                (current?.durationMs == 0L || current?.paused != state.paused)) {
+                                s.trackers.send(selection, state, if (state.paused) "pause" else "start")
+                            }
+                            current = state
+                            if (state.finished) break
+                            if (++tick % 50 == 0) s.catalog.record(selection, state)
+                            delay(100)
                         }
-                        current = state
-                        if (state.finished) break
-                        if (++tick % 50 == 0) s.catalog.record(selection, state)
-                        delay(100)
                     }
                 }
             }
@@ -53,7 +78,7 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
             throw cancelled
         } catch (missing: LinkageError) {
             System.err.println("event=media_library_unavailable cause=${missing.javaClass.simpleName}")
-            s.warning = "Install libmpv 2 and its runtime dependencies, then retry."
+            s.warning = "Install libmpv 2 and its dependencies. On Windows set EUTHOPIAR_MPV_DIR to its folder and restart."
         } catch (failure: Exception) {
             System.err.println("event=playback_failed cause=${failure.javaClass.simpleName}")
             s.warning = "Playback failed. Check the stream and try another source."
@@ -70,8 +95,12 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
                 System.err.println("event=player_cleanup_failed cause=${failure.javaClass.simpleName}")
                 s.warning = "Playback ended, but progress or cache cleanup failed."
             } finally {
+                val resume = !s.exiting && !s.stopping
                 s.stopping = false
-                s.playing = null
+                while (s.commands.tryReceive().isSuccess) {
+                    System.err.println("event=discard_stale_playback_command")
+                }
+                s.playing = if (resume) next else null
             }
         }
     }
@@ -90,6 +119,9 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
             for ((action, label) in listOf(Control.Back to "−10s", Control.Pause to if (state?.paused == true) "Play" else "Pause",
                 Control.Forward to "+10s", Control.Audio to "Audio", Control.Subtitle to "Subtitles")) {
                 TextButton({ s.commands.trySend(action) }) { Text(label) }
+            }
+            if (selection.neighbor(1) != null) {
+                TextButton({ s.commands.trySend(Navigate.Next) }) { Text("Next episode") }
             }
             IconButton(fullscreen) { Icon(LucideIcons.Fullscreen, "Fullscreen") }
         }

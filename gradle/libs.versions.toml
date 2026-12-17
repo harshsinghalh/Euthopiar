@@ -6,6 +6,8 @@ desktopRoom = "2.8.5"
 desktopSQLite = "2.7.1"
 desktopSerialization = "1.13.0"
 desktopCoroutines = "1.11.0"
+desktopDbus = "5.2.2"
+desktopSlf4j = "2.0.17"
 jna = "5.18.1"
 bouncyCastle = "1.87"
 
@@ -31,6 +33,9 @@ googleid = "1.1.1"
 
 [libraries]
 desktop-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "desktopSerialization" }
+desktop-dbus = { module = "com.github.hypfvieh:dbus-java-core", version.ref = "desktopDbus" }
+desktop-dbusTransport = { module = "com.github.hypfvieh:dbus-java-transport-native-unixsocket", version.ref = "desktopDbus" }
+desktop-logging = { module = "org.slf4j:slf4j-jdk14", version.ref = "desktopSlf4j" }
 desktop-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "desktopCoroutines" }
 desktop-coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "desktopCoroutines" }
 desktop-room = { module = "androidx.room:room-runtime", version.ref = "desktopRoom" }

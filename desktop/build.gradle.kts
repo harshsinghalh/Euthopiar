@@ -30,6 +30,9 @@ dependencies {
     implementation(libs.desktop.swing)
     implementation(libs.desktop.json)
     implementation(libs.desktop.jna)
+    implementation(libs.desktop.dbus)
+    runtimeOnly(libs.desktop.logging)
+    if (System.getProperty("os.name") == "Linux") runtimeOnly(libs.desktop.dbusTransport)
     implementation(libs.desktop.jnaplatform)
     implementation(libs.desktop.bc)
     testImplementation(kotlin("test-junit"))
@@ -66,7 +69,7 @@ compose.desktop {
             packageName = "Euthopiar"
             packageVersion = "1.9.2"
             description = "Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user."
-            modules("java.net.http", "java.sql", "jdk.crypto.ec", "jdk.httpserver", "jdk.charsets", "jdk.unsupported", "java.management")
+            modules("java.net.http", "java.sql", "jdk.crypto.ec", "jdk.httpserver", "jdk.charsets", "jdk.unsupported", "java.management", "jdk.net", "jdk.security.auth")
             linux {
                 packageName = "euthopiar"
                 iconFile.set(project.file("../App logo/Official_Application_logo.png"))
@@ -90,6 +93,7 @@ tasks.test {
         inputs.dir(it)
         systemProperty("androidx.sqlite.driver.bundled.path", it)
     }
+    inputs.property("testDbus", providers.environmentVariable("EUTHOPIAR_DBUS_TEST").orElse(""))
     inputs.property("testVideo", providers.environmentVariable("EUTHOPIAR_TEST_VIDEO").orElse(""))
     testLogging { events("failed", "skipped", "passed") }
 }

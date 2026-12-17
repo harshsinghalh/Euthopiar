@@ -27,7 +27,13 @@ data class Settings(
 )
 
 data class Shelf(val name: String, val items: List<MediaItem>)
-data class Selection(val item: MediaItem, val episode: EpisodeItem?, val source: StreamItem, val local: java.nio.file.Path? = null)
+data class Selection(val item: MediaItem, val episode: EpisodeItem?, val source: StreamItem, val local: java.nio.file.Path? = null,
+    val episodes: List<EpisodeItem> = emptyList()) {
+    fun neighbor(offset: Int): EpisodeItem? {
+        val index = episodes.indexOf(episode ?: return null)
+        return if (index < 0) null else episodes.getOrNull(index + offset)
+    }
+}
 
 fun MediaItem.resourceType() = url.removePrefix("stremio_type:").takeIf {
     url.startsWith("stremio_type:") && it.matches(Regex("[a-zA-Z0-9_-]+"))

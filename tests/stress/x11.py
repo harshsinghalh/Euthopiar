@@ -47,8 +47,9 @@ def click(x, y):
 
 def test(binary, folder, offline):
     assert xdo("getdisplaygeometry") == "1440 960" and find_window() is None
+    private_bus = os.getenv("EUTHOPIAR_DBUS_TEST") == "1"
     env = dict(os.environ, XDG_DATA_HOME=str(folder/"data"), XDG_CACHE_HOME=str(folder/"cache"),
-               XDG_CONFIG_HOME=str(folder/"config"), DBUS_SESSION_BUS_ADDRESS="")
+               XDG_CONFIG_HOME=str(folder/"config"), DBUS_SESSION_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"] if private_bus else "")
     with (folder/"addon.log").open("w") as network, (folder/"app.log").open("w") as log:
         fixture = sp.Popen([sys.executable, str(Path(__file__).with_name("addon.py"))],
                            stdout=sp.PIPE, stderr=network, text=True)
@@ -91,7 +92,20 @@ def test(binary, folder, offline):
                 request("/test.mp4 HTTP/1.1\" 200")
             wait_for(lambda: "event=decoder_selected" in (folder/"app.log").read_text(), "first frame")
             time.sleep(2)
-            xdo("key", "space")
+            if private_bus:
+                def remote(method, *args):
+                    return sp.check_output(["gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2.euthopiar",
+                        "--object-path", "/org/mpris/MediaPlayer2", "--method", method, *args], timeout=6, text=True)
+                player = "org.mpris.MediaPlayer2.Player"
+                remote(player + ".Pause")
+                wait_for(lambda: "Paused" in remote("org.freedesktop.DBus.Properties.Get", player, "PlaybackStatus"),
+                         "MPRIS pause", 5)
+                metadata = remote("org.freedesktop.DBus.Properties.Get", player, "Metadata")
+                assert "Decoder test" in metadata and "127.0.0.1" not in metadata
+                assert "X-Test-Stream" not in metadata
+                print("PASS MPRIS pause and metadata")
+            else:
+                xdo("key", "space")
             time.sleep(.5)
             xdo("key", "Escape")
             time.sleep(2)

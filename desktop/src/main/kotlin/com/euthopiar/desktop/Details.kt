@@ -98,7 +98,7 @@ fun Details(s: Session, item: MediaItem) {
             Text("No direct streams from your installed addons.", Modifier.padding(horizontal = 36.dp), color = TextSecondary)
         }
         items(streams) { source ->
-            Surface(onClick = { s.playing = Selection(item, episode, source) },
+            Surface(onClick = { s.playing = Selection(item, episode, source, episodes = episodes) },
                 Modifier.fillMaxWidth().padding(horizontal = 36.dp), shape = ShapeM, color = SurfaceMid) {
                 Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(LucideIcons.Play, "Play")
@@ -117,7 +117,7 @@ fun Details(s: Session, item: MediaItem) {
                             val direct = s.debrid.resolveStream(DebridProviderType.REAL_DEBRID, key,
                                 requireNotNull(source.playableDirectUrl)).getOrThrow()
                             if (s.selected == item) {
-                                s.playing = Selection(item, episode, source.copy(url = direct.url, headers = direct.headers))
+                                s.playing = Selection(item, episode, source.copy(url = direct.url, headers = direct.headers), episodes = episodes)
                             }
                         }
                     }

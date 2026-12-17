@@ -49,7 +49,7 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
     val downloads = Downloads(this)
     val debrid = com.euthopiar.core.debrid.DebridManager()
     private val settingsLock = Mutex()
-    val commands = Channel<Control>(capacity = 32)
+    val commands = Channel<PlayerCommand>(capacity = 32)
     var stopping by mutableStateOf(false)
     var exiting by mutableStateOf(false)
     private val closed = AtomicBoolean()
@@ -147,6 +147,24 @@ fun main(args: Array<String>) {
     val platform = Platform.current()
     if (args.size == 3 && args[0] == "--playback-worker") return runPlaybackWorker(platform, args[1].toLong(), args[2])
     platform.configure()
+    if (args.contentEquals(arrayOf("--check-runtime"))) {
+        try {
+            androidx.sqlite.driver.bundled.BundledSQLiteDriver().open(":memory:").use { db ->
+                db.prepare("SELECT sqlite_version()").use {
+                    check(it.step())
+                    println("event=sqlite_ready version=${it.getText(0)}")
+                }
+            }
+            Mpv(platform, headless = true).use { println("event=media_ready version=${it.probe()}") }
+        } catch (failure: LinkageError) {
+            System.err.println("event=runtime_link_failed cause=${failure.javaClass.simpleName}")
+            kotlin.system.exitProcess(2)
+        } catch (failure: Exception) {
+            System.err.println("event=runtime_check_failed cause=${failure.javaClass.simpleName}")
+            kotlin.system.exitProcess(3)
+        }
+        return
+    }
     val paths = AppPaths.resolve(platform, "--portable" in args).prepare()
     val lock = try {
         paths.acquire()

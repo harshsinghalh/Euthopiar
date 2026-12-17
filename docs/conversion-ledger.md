@@ -7,11 +7,24 @@ Source baseline 93c6361 on main. Work is on desktop-conversion in the connected 
 | Area | State | Evidence or next check |
 |---|---|---|
 | Source and import audit | VERIFIED | git ls-files and inspection of 577 files in migration-inventory.md |
-| Android regression gate | IN_PROGRESS | Debug, unit tests and minified release |
-| JVM source sharing, Room, addon transport and UI | IN_PROGRESS | Desktop build isolated from Android |
-| QuickJS and native torrent | BLOCKED | Android binaries only. Desktop worker implementations and sandbox tests outstanding |
-| Supabase playlist RPC | BLOCKED | No signature in checkout. Current Android client uses a table upsert |
-| Packaging and distribution | BLOCKED | See licensing-and-codecs.md |
+| Local Android build and regressions | VERIFIED | Debug and release APKs built, 333 app and 247 core tests passed. Core uses a test-only client ID. R8 metadata warnings remain. No device run. |
+| JVM source sharing and UI | IN_PROGRESS | Shared models, filters, ranking, themes, fonts, Lucide paths, hover springs, scales and addon shelves. Desktop navigation and details are partial. No complete Top 10, ratings hydration, cast profiles, trailer mode or device visual comparison. |
+| Search | IN_PROGRESS | Debounce, type, genre, year, query cancellation, search accelerators. Provider and keyboard coverage incomplete. |
+| Profiles and guided onboarding | TODO | Profile switching, PIN, age enforcement and spotlight walkthrough require end-to-end desktop wiring. |
+| Android Room compatibility | IN_PROGRESS | SQLite source ID, v7 to v8, v8 reopen, dirty acknowledgement and tombstones exercised. Earlier migrations, concurrent writers and destructive stress still required. |
+| Watchlist and progress | IN_PROGRESS | Local watchlist toggle, soft delete, show/resume history. Playlist CRUD and full offline three-way replication remain. |
+| Addons and Debrid | IN_PROGRESS | Stremio addon registration and stream lookup, account checks, Real-Debrid direct resolution. Public service credentials not used during QA. |
+| QuickJS and native torrent | BLOCKED | Android binaries only in this checkout. Equivalent desktop engine source, supervised JS sandbox and P2P kill-switch tests outstanding. Desktop rejects torrent streams. |
+| Media playback | IN_PROGRESS | libmpv API, Linux process isolation, playback shortcuts, direct streams, subtitle selection, resume, local files. Live hardware/HDR and passthrough, UA retries, styled subtitle preview, skip-intro and trailer lifecycle remain. |
+| Downloads | IN_PROGRESS | Encrypted direct-file queue, range and validator checks, pause, resume, delete, preflight and test playback offline. Segmented and P2P downloads unavailable. |
+| Cache | IN_PROGRESS | Shared SmartCachePolicy with four protected roots and direct image caching. Full HTTP and video cache integration, recursive cleanup and crash recovery remain. |
+| Credentials and paths | IN_PROGRESS | XDG, portable marker, AppData, single instance, Secret Service, passphrase vault and DPAPI. Linux live keyring and recovery UX need broader validation. |
+| Cloud and trackers | IN_PROGRESS | Desktop service clients compile. Loopback state and PKCE, rotation and scrobble hooks implemented. No live OAuth, QR fallback, complete incremental sync or three-way conflict stress. |
+| Supabase playlist RPC | BLOCKED | No signature in checkout. Current Android client uses a table upsert. No schema, RPC or wire contract changes. |
+| Companion, DLNA and external players | TODO | Shared TV payload and sanitizer tested. Pairing, mDNS, LAN transport, casting and external player launch remain unconnected. |
+| Desktop integration | IN_PROGRESS | Window v2, keyboard, single instance and player shutdown. System media controls and idle inhibition undergoing tests. Tray and verified update UI remain. |
+| Packaging | IN_PROGRESS | Linux amd64/arm64 development artifacts on GitHub Actions. Windows native tests in progress. No production release. |
+| Distribution clearance | BLOCKED | No project licence at the inspected upstream revision. See licensing-and-codecs.md for the native dependency audit. |
 
 ## Initial build diagnostics
 
@@ -57,3 +70,9 @@ Ran `bash gradlew clean :app:assembleDebug :core:testDebugUnitTest :app:testDebu
 * Local `bash gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleRelease --max-workers=3 --continue` passed in 4m06s after the Wi-Fi test correction. XML totals are 333 app tests and 247 core tests from the separate isolated build, no failures or skips. Both APK tasks were up to date. The earlier R8 warnings still apply.
 * Inspected the AndroidX 2.7.1 archive and native binaries. The archive lacks natives/windows_arm64/sqliteJni.dll. The Linux engine identifies SQLite 3.50.1 and source ID b77dc5e0f596d2140d9ac682b2893ff65d3a4140aa86067a3efebe29dc914c95. Added a checksum-pinned CMake build with AndroidX JNI sources and this exact amalgamation for Windows ARM64. The C++ registration strings have static writable storage for JDK 21/25. GCC 14 also logged a stringop-overread warning in upstream sqlite3ColumnSetColl on the Linux reference build. The upstream SQLite code and compiler diagnostics were left intact. Other targets keep the original driver.
 * `python3 scripts/build-sqlite.py` then `desktop/gradlew -p desktop test --max-workers=2 -PsqliteTestDir="$PWD/desktop/build/native-sqlite/resources/natives/linux_x64"` passed all 13 tests against the reference build. This includes the exact source ID, FTS5, Unicode, thread mode, error handling, v7 and v8 schema and tombstone tests. Added a long-path and Windows DPAPI gate and a test-only media download with CPU, configuration and archive/DLL digest checks. See licensing-and-codecs.md.
+
+## Native playback and system control checkpoint
+
+* [CI run on 83685e7](https://github.com/harshsinghalh/Euthopiar/actions/runs/50149845010) executed the Windows suite with a digest-checked DLL in the runner temporary directory and a generated YUV fixture. Windows x64 and Windows 11 ARM64 each passed 14 tests, including libmpv headless playback, native Room opening v7/v8, source ID, encrypted vault, DPAPI at a path over 260 characters, range validation and OAuth. The ARM64 job compiled sqliteJni.dll with SHA-256 d3a2800a36d895b813e1a5176bb21cd84c7a240d2bf881597becd0bb22d669db. No claim about Direct3D, GPU, Windows 10 or installation follows from headless tests. The earlier [Android job](https://github.com/harshsinghalh/Euthopiar/actions/runs/50148379718/job/154639278508) completed with BUILD SUCCESSFUL in 12m10s, including R8 with Kotlin metadata warnings.
+* Added the Linux MPRIS service and session-bus ScreenSaver adapter, Windows thread-affine SetThreadExecutionState, next/previous episode selection and adjustment messages to the player process. `EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- desktop/gradlew -p desktop test createDistributable --max-workers=2` ran 16 tests and passed. The independent gdbus client read title and position, paused, sought, changed volume and navigated. `EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- python3 tests/stress/x11.py --isolated-xvfb desktop/build/compose/binaries/main/app/Euthopiar/bin/Euthopiar --offline` reported PASS MPRIS pause and metadata, 2250 ms persisted, clean close. No session screensaver service existed on the private bus. Its ServiceUnknown error was logged. Actual suspend behavior is unverified.
+* The Windows development job uses an external runtime and checks both the staged launcher and the installed MSI on disposable hosts. The test-only library is never copied to an uploaded package. Development bundles are unsigned, require a compatible runtime supplied by the tester, and expire on GitHub Actions. Production release remains blocked.

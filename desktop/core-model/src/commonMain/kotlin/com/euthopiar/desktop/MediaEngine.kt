@@ -12,10 +12,19 @@ data class PlaybackRequest(
 @kotlinx.serialization.Serializable
 data class PlaybackState(
     val positionMs: Long, val durationMs: Long, val paused: Boolean,
-    val decoder: String?, val finished: Boolean
+    val decoder: String?, val finished: Boolean,
+    val rate: Double = 1.0, val volume: Double = 1.0, val seekable: Boolean = false
 )
 
-enum class Control {
+sealed interface PlayerCommand
+enum class Parameter { SeekMs, Volume, Rate, Paused }
+@kotlinx.serialization.Serializable
+data class Adjust(val parameter: Parameter, val value: Double) : PlayerCommand {
+    init { require(value.isFinite()) }
+}
+enum class Navigate : PlayerCommand { Stop, Next, Previous, Quit, Raise }
+
+enum class Control : PlayerCommand {
     Pause, Forward, Back, Louder, Quieter, Mute, Subtitle, Audio, Faster, Slower,
     EarlierAudio, LaterAudio, EarlierSubtitle, LaterSubtitle
 }
@@ -23,5 +32,6 @@ enum class Control {
 interface MediaEngine : AutoCloseable {
     fun play(request: PlaybackRequest)
     fun control(action: Control)
+    fun adjust(change: Adjust)
     fun poll(): PlaybackState
 }
