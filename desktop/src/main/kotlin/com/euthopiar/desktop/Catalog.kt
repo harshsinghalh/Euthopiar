@@ -16,6 +16,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class Settings(
     val addons: List<String> = emptyList(),
+    val downloads: List<Transfer> = emptyList(),
     val scale: String = "balanced",
     val maxMb: Int = 500,
     val days: Int = 7,
@@ -26,7 +27,7 @@ data class Settings(
 )
 
 data class Shelf(val name: String, val items: List<MediaItem>)
-data class Selection(val item: MediaItem, val episode: EpisodeItem?, val source: StreamItem)
+data class Selection(val item: MediaItem, val episode: EpisodeItem?, val source: StreamItem, val local: java.nio.file.Path? = null)
 
 fun MediaItem.resourceType() = url.removePrefix("stremio_type:").takeIf {
     url.startsWith("stremio_type:") && it.matches(Regex("[a-zA-Z0-9_-]+"))

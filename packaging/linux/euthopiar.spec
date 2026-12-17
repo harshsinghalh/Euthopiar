@@ -19,4 +19,5 @@ cp -a "%{staged}/opt" "%{staged}/usr" "%{buildroot}/"
 /opt/Euthopiar
 %{_bindir}/euthopiar
 %{_datadir}/applications/com.euthopiar.Desktop.desktop
+%{_datadir}/metainfo/com.euthopiar.Desktop.metainfo.xml
 %{_datadir}/icons/hicolor/1024x1024/apps/com.euthopiar.Desktop.png

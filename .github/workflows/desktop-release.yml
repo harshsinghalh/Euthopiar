@@ -65,10 +65,14 @@ jobs:
         if: runner.os == 'Linux'
         env:
           RPM: '1'
+          APPIMAGE: '1'
         run: |
           scripts/build-linux.sh
           dpkg-deb -x desktop/build/packages/*/*.deb "$RUNNER_TEMP/installed"
           xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/installed/usr/bin/euthopiar"
+          appimage=$(realpath desktop/build/packages/*/*.AppImage)
+          (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract)
+          xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/squashfs-root/AppRun" --offline
       - name: Windows compile and runtime image check
         if: runner.os == 'Windows'
         shell: pwsh
@@ -76,6 +80,18 @@ jobs:
           .\desktop\gradlew.bat -p desktop testClasses createDistributable --max-workers=2
           if ($LASTEXITCODE) { throw 'Windows build failed' }
           python tests/stress/schema.py
+          if ($LASTEXITCODE) { throw 'Room schema check failed' }
+          $cases = @('*OAuthTest', '*DownloadTest', '*ProtocolTest.stremioAndTv', '*ProtocolTest.rejectInvalidDocumentsAndHeaders',
+            '*StorageTest.portablePathsAndLock', '*StorageTest.encryptedFileRejectsTamperingAndWrongPassphrase',
+            '*StorageTest.evictionNeverTouchesOfflineFiles')
+          if ($env:RUNNER_ARCH -eq 'X64') {
+            $cases += '*StorageTest.openMobileSchemas'
+          } else {
+            Write-Output 'BLOCKED_ENV BundledSQLite 2.7.1 is missing windows_arm64/sqliteJni.dll.'
+          }
+          $filters = foreach ($case in $cases) { '--tests'; $case }
+          .\desktop\gradlew.bat -p desktop test @filters --max-workers=2
+          if ($LASTEXITCODE) { throw 'Windows verification failed' }
           Write-Output 'BLOCKED_ENV Native Windows tests require an audited libmpv runtime on the platform lab runner.'
       - uses: actions/upload-artifact@v4
         if: always()

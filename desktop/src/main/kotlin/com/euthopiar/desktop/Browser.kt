@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.euthopiar.core.model.*
+import com.euthopiar.download.DownloadState
 import com.euthopiar.data.preferences.CardScaleMode
 import com.euthopiar.ui.components.CardDimensions
 import com.euthopiar.ui.icons.LucideIcons
@@ -154,6 +155,10 @@ private fun Library(s: Session) {
     val saved by source.collectAsState(emptyList())
     LazyColumn(Modifier.fillMaxSize()) {
         item { ContinueWatching(s) }
+        if (s.settings.downloads.isNotEmpty()) {
+            item { Text("Downloads", Modifier.padding(32.dp), style = AppTypography.titleLarge) }
+            items(s.settings.downloads, key = { it.file.id }) { DownloadRow(s, it) }
+        }
         item {
             if (saved.isEmpty()) Text("Your watchlist is empty.", Modifier.padding(32.dp), style = AppTypography.titleLarge)
             else ShelfRow(s, Shelf("Watchlist", saved.map { it.asItem() }))
@@ -247,4 +252,33 @@ private fun Artwork(s: Session, url: String?, modifier: Modifier) {
     val image = bitmap
     if (image != null) Image(image, null, modifier, contentScale = ContentScale.Crop)
     else Box(modifier, Alignment.Center) { Icon(LucideIcons.Film, null, tint = TextTertiary) }
+}
+
+@Composable
+private fun DownloadRow(s: Session, task: Transfer) {
+    val file = task.file
+    val id = file.id
+    val progress by s.downloads.progress.collectAsState()
+    val scope = rememberCoroutineScope()
+    val completed = file.state == DownloadState.COMPLETED
+    Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(listOfNotNull(file.title, file.subtitle).distinct().joinToString("   ·   "), style = AppTypography.titleSmall)
+            Text(file.failureReason ?: file.state.name.lowercase().replaceFirstChar(Char::uppercase), color = TextSecondary)
+            if (!completed) LinearProgressIndicator({ progress[id] ?: 0f }, Modifier.fillMaxWidth().padding(top = 6.dp))
+        }
+        when (file.state) {
+            DownloadState.COMPLETED -> OutlinedButton({ s.downloads.play(task) }) { Text("Play offline") }
+            DownloadState.DOWNLOADING, DownloadState.QUEUED -> TextButton({
+                scope.launch { s.task("Could not pause the download.") { s.downloads.pause(id) } }
+            }) { Text("Pause") }
+            DownloadState.FAILED, DownloadState.PAUSED -> if (file.streamUrl.isNotBlank()) TextButton({
+                scope.launch { s.task("Could not resume the download.") { s.downloads.resume(id) } }
+            }) { Text("Resume") }
+        }
+        TextButton({
+            scope.launch { s.task("Could not remove the file. Try again.") { s.downloads.delete(id) } }
+        }) { Text(if (completed) "Delete" else "Cancel") }
+    }
 }

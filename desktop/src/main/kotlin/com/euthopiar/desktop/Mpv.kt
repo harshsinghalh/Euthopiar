@@ -42,6 +42,13 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
     }
 
     override fun play(request: PlaybackRequest) {
+        if (request.offline) {
+            val file = Path.of(request.url)
+            require(file.fileName.toString().matches(Regex("[0-9a-f-]{36}[.]media")))
+            require(file.isAbsolute && java.nio.file.Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS))
+            require(request.headers.isEmpty() && request.subtitle == null)
+            return start(request)
+        }
         checkedUrl(request.url)
         request.subtitle?.let(::checkedUrl)
         validateStreamHeaders(request.headers)

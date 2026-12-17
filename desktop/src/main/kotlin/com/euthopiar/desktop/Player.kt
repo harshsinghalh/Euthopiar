@@ -29,7 +29,8 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
             withContext(Dispatchers.IO) {
                 val source = selection.source
                 s.platform.mediaEngine(handle).use { engine ->
-                    engine.play(PlaybackRequest(requireNotNull(source.playableDirectUrl), source.headers, start,
+                    if (selection.local != null) engine.play(PlaybackRequest(selection.local.toString(), positionMs = start, offline = true))
+                    else engine.play(PlaybackRequest(requireNotNull(source.playableDirectUrl), source.headers, start,
                         source.externalSubtitles.firstOrNull()?.url))
                     var tick = 0
                     while (isActive && !s.stopping) {

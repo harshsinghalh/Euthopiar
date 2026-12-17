@@ -45,7 +45,7 @@ def click(x, y):
     xdo("mousemove", x, y, "click", 1)
     time.sleep(.5)
 
-def test(binary, folder):
+def test(binary, folder, offline):
     assert xdo("getdisplaygeometry") == "1440 960" and find_window() is None
     env = dict(os.environ, XDG_DATA_HOME=str(folder/"data"), XDG_CACHE_HOME=str(folder/"cache"),
                XDG_CONFIG_HOME=str(folder/"config"), DBUS_SESSION_BUS_ADDRESS="")
@@ -76,8 +76,19 @@ def test(binary, folder):
             click(325, 463)
             click(166, 461)
             request("/stream/movie/")
-            click(323, 619)
-            request("/test.mp4 HTTP/1.1\" 200")
+            if offline:
+                click(1170, 620)
+                downloads = folder/"data/euthopiar/downloads"
+                request("/test.mp4 HTTP/1.1\" 200")
+                wait_for(lambda: list(downloads.glob("*.media")), "atomic download completion")
+                assert not list(downloads.glob("*.part"))
+                fixture.terminate()
+                fixture.wait(timeout=10)
+                time.sleep(2)
+                click(1110, 250)
+            else:
+                click(323, 619)
+                request("/test.mp4 HTTP/1.1\" 200")
             wait_for(lambda: "event=decoder_selected" in (folder/"app.log").read_text(), "first frame")
             time.sleep(2)
             xdo("key", "space")
@@ -95,7 +106,7 @@ def test(binary, folder):
                 position, duration, completed = sql.execute("SELECT currentPositionMs,durationMs,isCompleted FROM playback_history").fetchone()
                 assert 1000 < position < duration == 20000 and not completed
                 assert sql.execute("PRAGMA integrity_check").fetchone() == ("ok",)
-            print("PASS playback, lock, progress, WAL and clean exit", position, flush=True)
+            print("PASS", "offline" if offline else "online", "playback, lock, progress, WAL and clean exit", position, flush=True)
         finally:
             for process in [app, fixture]:
                 if process and process.poll() is None:
@@ -105,7 +116,7 @@ def test(binary, folder):
             print((folder/"addon.log").read_text())
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] != "--isolated-xvfb":
+    if len(sys.argv) < 3 or sys.argv[1] != "--isolated-xvfb" or sys.argv[3:] not in ([], ["--offline"]):
         sys.exit("Requires an isolated 1440x960 Xvfb and a non-portable packaged launcher")
     with tempfile.TemporaryDirectory() as tmp:
-        test(str(Path(sys.argv[2]).resolve(strict=True)), Path(tmp))
+        test(str(Path(sys.argv[2]).resolve(strict=True)), Path(tmp), "--offline" in sys.argv)

@@ -24,6 +24,7 @@ make_tree() {
     mkdir -p "$root/opt" "$root/usr/bin"
     cp -a "$app" "$root/opt/Euthopiar"
     install -Dm644 "$image" "$root/usr/share/applications/$desktop.desktop"
+    install -Dm644 "packaging/linux/$desktop.metainfo.xml" "$root/usr/share/metainfo/$desktop.metainfo.xml"
     install -Dm644 "$icon" "$root/usr/share/icons/hicolor/1024x1024/apps/$desktop.png"
     ln -s ../../opt/Euthopiar/bin/Euthopiar "$root/usr/bin/euthopiar"
 }
@@ -58,7 +59,7 @@ if [[ "${APPIMAGE:-0}" == 1 ]]; then
     cp "$image" "$stage/AppDir/"
     cp "$icon" "$stage/AppDir/$desktop.png"
     ln -s opt/Euthopiar/bin/Euthopiar "$stage/AppDir/AppRun"
-    ARCH="$(uname -m)" appimagetool "$stage/AppDir" "$out/$base.AppImage"
+    scripts/appimage.sh "$stage/AppDir" "$out/$base.AppImage"
 fi
 if [[ -n "${FLATPAK_RUNTIME_DIR:-}" ]]; then
     test -f "$FLATPAK_RUNTIME_DIR/lib/libmpv.so.2"
@@ -66,7 +67,7 @@ if [[ -n "${FLATPAK_RUNTIME_DIR:-}" ]]; then
     mkdir -p "$flat/flatpak-input"
     cp -a "$app" "$flat/flatpak-input/"
     cp -a "$FLATPAK_RUNTIME_DIR" "$flat/flatpak-input/codecs"
-    cp "$image" "packaging/linux/$desktop.yml" "$flat/"
+    cp "$image" "packaging/linux/$desktop.metainfo.xml" "packaging/linux/$desktop.yml" "$flat/"
     flatpak-builder --repo="$flat/repo" "$flat/build" "$flat/$desktop.yml"
     flatpak build-bundle "$flat/repo" "$out/$base.flatpak" "$desktop"
 fi

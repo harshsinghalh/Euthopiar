@@ -46,6 +46,7 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
     var needsPassword by mutableStateOf(false)
         private set
     val trackers = Trackers(this)
+    val downloads = Downloads(this)
     val debrid = com.euthopiar.core.debrid.DebridManager()
     private val settingsLock = Mutex()
     val commands = Channel<Control>(capacity = 32)
@@ -94,6 +95,7 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
         unlocked = true
         needsPassword = false
         withContext(Dispatchers.IO) { cache.maintain(settings.maxMb, settings.days) }
+        downloads.restore()
         addons = catalog.restore(settings.addons)
         if (addons.size != settings.addons.size) warning = "Some addons could not be reached. Their settings are preserved."
     }
@@ -132,6 +134,7 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        downloads.close()
         trackers.close()
         (vault as? EncryptedVault)?.close()
         catalog.transport.close()

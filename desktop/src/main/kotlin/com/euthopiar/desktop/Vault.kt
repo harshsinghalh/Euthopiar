@@ -26,6 +26,7 @@ private val random = SecureRandom()
 private fun nonce(size: Int) = ByteArray(size).also(random::nextBytes)
 
 private fun atomicSecret(path: Path, bytes: ByteArray) {
+    require(bytes.size in 1..1_048_576) { "Encrypted vault exceeds safe read limit" }
     val attributes = if (path.fileSystem.supportedFileAttributeViews().contains("posix")) {
         arrayOf(PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
     } else emptyArray()

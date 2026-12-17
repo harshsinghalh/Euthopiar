@@ -103,7 +103,10 @@ fun Details(s: Session, item: MediaItem) {
                 Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(LucideIcons.Play, "Play")
                     Text(listOfNotNull(source.addonName, source.streamLabel, source.quality, source.container.name)
-                        .joinToString("   ·   "), Modifier.padding(start = 18.dp))
+                        .joinToString("   ·   "), Modifier.weight(1f).padding(start = 18.dp))
+                    if (source.downloadable()) TextButton({
+                        scope.launch { s.task("Could not add this download.") { s.downloads.add(Selection(item, episode, source)) } }
+                    }) { Text("Download") }
                 }
             }
             val key = s.settings.debrid[DebridProviderType.REAL_DEBRID]

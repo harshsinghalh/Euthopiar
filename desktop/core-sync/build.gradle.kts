@@ -22,6 +22,7 @@ kotlin {
                 "com/euthopiar/core/debrid/*.kt",
                 "com/euthopiar/data/sync/TrackerReconciliationPolicy.kt",
                 "com/euthopiar/data/sync/SyncCoordinator.kt",
+                "com/euthopiar/download/DownloadItem.kt",
                 "com/euthopiar/desktop/**",
             )
         }

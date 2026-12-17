@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.euthopiar.Desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-Unknown</project_license>
+  <name>Euthopiar</name>
+  <summary>Browse your configured catalogs and play videos</summary>
+  <description>
+    <p>Explore catalogs from your Stremio addons, manage a watchlist, and download supported direct video files for offline playback.</p>
+    <p>Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user.</p>
+  </description>
+  <launchable type="desktop-id">com.euthopiar.Desktop.desktop</launchable>
+  <url type="homepage">https://github.com/TheARCreactorGUY/Euthopiar</url>
+  <categories><category>AudioVideo</category><category>Video</category><category>Player</category></categories>
+  <provides><binary>euthopiar</binary></provides>
+</component>

@@ -1230,3 +1230,7 @@ The list includes portable AndroidX and Coil imports so each call site can be au
 ## Android test isolation finding
 
 After extracting the service client adapters, a repeat of the Android suite exposed a timing-dependent failure in two existing AppLocaleManagerTest methods. Robolectric's ActivityThread had already been cleared when EuthopiarApp's process-lifetime maintenance coroutine reached AppCacheManager.kt at the externalCacheDirs lookup. The worker failed initializing AppOpsManager and a subsequent locale test saw NoClassDefFoundError. A previous complete app run passed. This concerns the Android test lifecycle. The locale suite now selects the Android framework Application class in its Robolectric configuration and verifies localized activity and application storage ownership directly. Production startup, Android cache policy and Android lifecycle code are unchanged.
+
+## Android Wi-Fi preference test
+
+The next Android run passed the locale tests but failed DownloadBatch1IntegrityTest.testDisablingWifiOnlyResumesWaitingDownloads. Its fixed 300 ms delay raced the Dispatchers.IO preference collector under parallel Android, R8 and desktop builds. The test now waits up to five seconds for the matching download's StateFlow update, requires exactly one matching item and retains the original assertion on its failure reason. A vanished item used to satisfy the nullable inequality. No production networking or download code changed.

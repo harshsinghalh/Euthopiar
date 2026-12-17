@@ -21,9 +21,12 @@ modules:
       - install -d /app/bin
       - ln -s /app/Euthopiar/bin/Euthopiar /app/bin/euthopiar
       - install -Dm644 com.euthopiar.Desktop.desktop /app/share/applications/com.euthopiar.Desktop.desktop
+      - install -Dm644 com.euthopiar.Desktop.metainfo.xml /app/share/metainfo/com.euthopiar.Desktop.metainfo.xml
       - install -Dm644 Euthopiar/lib/Euthopiar.png /app/share/icons/hicolor/1024x1024/apps/com.euthopiar.Desktop.png
     sources:
       - type: dir
         path: flatpak-input
       - type: file
         path: com.euthopiar.Desktop.desktop
+      - type: file
+        path: com.euthopiar.Desktop.metainfo.xml

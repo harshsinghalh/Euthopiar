@@ -5,7 +5,8 @@ data class PlaybackRequest(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
     val positionMs: Long = 0,
-    val subtitle: String? = null
+    val subtitle: String? = null,
+    val offline: Boolean = false
 )
 
 @kotlinx.serialization.Serializable

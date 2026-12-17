@@ -12,6 +12,7 @@ import com.euthopiar.core.network.PlayerPlaybackNetworking
 import com.euthopiar.data.preferences.PreferencesRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -211,9 +212,14 @@ class DownloadBatch1IntegrityTest {
 
         // Disabling wifi-only downloads triggers auto-resume
         preferencesRepository.setWifiOnlyDownloads(false)
-        kotlinx.coroutines.delay(300)
-
-        item = repository.downloads.value.firstOrNull { it.id == "test_media_resume_flow" }
+        // The preference collector runs on Dispatchers.IO. Observe its actual state
+        // transition, including the item identity, instead of racing a fixed sleep.
+        item = withTimeout(5_000) {
+            repository.downloads.first { items ->
+                items.any { it.id == "test_media_resume_flow" && it.failureReason != "Waiting for Wi-Fi" }
+            }.single { it.id == "test_media_resume_flow" }
+        }
+        assertNotNull("Resuming must keep the queued download", item)
         // When resumed, it leaves PAUSED waiting state
         assertNotEquals("Failure reason 'Waiting for Wi-Fi' must be cleared upon resume", "Waiting for Wi-Fi", item?.failureReason)
 

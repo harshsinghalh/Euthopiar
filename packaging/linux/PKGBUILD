@@ -11,13 +11,14 @@ options=('!strip')
 _cpu=amd64
 if [[ "$CARCH" == aarch64 ]]; then _cpu=arm64; fi
 _archive=euthopiar_${pkgver}~desktop.dev1_${_cpu}.tar.zst
-source=("$_archive" 'com.euthopiar.Desktop.desktop')
-sha256sums=("$(awk -v f="$_archive" '$2 == f {print $1}' SHA256SUMS.txt)" "$(sha256sum com.euthopiar.Desktop.desktop | cut -d' ' -f1)")
+source=("$_archive" 'com.euthopiar.Desktop.desktop' 'com.euthopiar.Desktop.metainfo.xml')
+sha256sums=("$(awk -v f="$_archive" '$2 == f {print $1}' SHA256SUMS.txt)" "$(sha256sum com.euthopiar.Desktop.desktop | cut -d' ' -f1)" "$(sha256sum com.euthopiar.Desktop.metainfo.xml | cut -d' ' -f1)")
 package() {
     install -d "$pkgdir/opt" "$pkgdir/usr/bin"
     cp -a Euthopiar "$pkgdir/opt/"
     rmdir "$pkgdir/opt/Euthopiar/bin/EuthopiarData"
     ln -s /opt/Euthopiar/bin/Euthopiar "$pkgdir/usr/bin/euthopiar"
     install -Dm644 com.euthopiar.Desktop.desktop "$pkgdir/usr/share/applications/com.euthopiar.Desktop.desktop"
+    install -Dm644 com.euthopiar.Desktop.metainfo.xml "$pkgdir/usr/share/metainfo/com.euthopiar.Desktop.metainfo.xml"
     install -Dm644 Euthopiar/lib/Euthopiar.png "$pkgdir/usr/share/icons/hicolor/1024x1024/apps/com.euthopiar.Desktop.png"
 }
