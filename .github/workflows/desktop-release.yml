@@ -2,6 +2,7 @@ name: Desktop build and distribution checks
 on:
   push:
     branches: [desktop-conversion]
+    paths-ignore: ['**/*.md']
   workflow_dispatch:
     inputs:
       platform_lab:
@@ -23,6 +24,14 @@ jobs:
         with:
           java-version: '21'
           distribution: temurin
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+          cache-cleanup: on-success
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: android-robolectric-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-36 build-tools;34.0.0'
@@ -30,7 +39,7 @@ jobs:
         run: |
           test ! -e local.properties
           printf 'TRAKT_CLIENT_ID=euthopiar-unit-test-only\n' > local.properties
-          bash gradlew :core:testDebugUnitTest --max-workers=2
+          bash gradlew :core:testDebugUnitTest --max-workers=2 --info
           mv local.properties "$RUNNER_TEMP/unit-test.properties"
       - name: Build Android without fixture configuration
         run: bash gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleRelease --max-workers=2 --continue
@@ -38,7 +47,9 @@ jobs:
         if: always()
         with:
           name: android-test-reports
-          path: '*/build/reports/tests/'
+          path: |
+            */build/reports/tests/
+            */build/test-results/*/*.xml
 
   desktop:
     strategy:

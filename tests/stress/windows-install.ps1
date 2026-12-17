@@ -5,7 +5,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Use a disposable hosted runner.' }
 $msi = @(Get-ChildItem 'desktop/build/*/packages/*.msi')
 if ($msi.Count -ne 1) { throw 'Expected one development MSI.' }
-$launcher = Join-Path $env:LOCALAPPDATA 'Programs/Euthopiar/Euthopiar.exe'
+$launcher = Join-Path $env:LOCALAPPDATA 'Euthopiar Desktop/Euthopiar.exe'
 if (Test-Path (Split-Path $launcher)) { throw 'Runner already has an Euthopiar installation.' }
 $env:EUTHOPIAR_MPV_DIR = $env:EUTHOPIAR_MPV_TEST_DIR
 function Invoke-EuthopiarMsi([string]$Action) {

@@ -39,7 +39,7 @@ $description = 'Euthopiar does not host, provide, or distribute media content; a
 $cpu = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
 $variant = if ($Development) { "development-$cpu" } else { $cpu }
 foreach ($type in 'msi','exe') {
-    & "$jdk/bin/jpackage.exe" --type $type --app-image $app --name Euthopiar --app-version 1.9.2 --win-per-user-install --install-dir 'Programs\Euthopiar' --win-menu --win-shortcut --win-upgrade-uuid 124b18d4-a44a-4357-bc3b-fdb96a26fc2d --description $description --dest $dest
+    & "$jdk/bin/jpackage.exe" --verbose --type $type --app-image $app --name Euthopiar --app-version 1.9.2 --win-per-user-install --install-dir 'Euthopiar Desktop' --win-menu --win-shortcut --win-upgrade-uuid 124b18d4-a44a-4357-bc3b-fdb96a26fc2d --description $description --dest $dest
     $package = Get-Item "$dest/Euthopiar-1.9.2.$type"
     Set-EuthopiarSignature $package.FullName
     Rename-Item -LiteralPath $package.FullName -NewName "Euthopiar-1.9.2-$variant.$type"
