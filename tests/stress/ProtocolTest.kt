@@ -42,6 +42,15 @@ class ProtocolTest {
         assertEquals(input.mediaId, output.mediaId)
     }
 
+    @Test fun repeatedEmbeddedShutdownWithoutBuiltinLuaHelpers() {
+        repeat(12) {
+            Mpv(Platform.current(), headless = true).use { player ->
+                assertTrue(player.probe().contains("mpv"))
+                player.checkEmbeddedPlayer()
+            }
+        }
+    }
+
     @Test fun overlappingHandlesAndRepeatedNativeShutdown() {
         val first = Mpv(Platform.current(), headless = true)
         try {

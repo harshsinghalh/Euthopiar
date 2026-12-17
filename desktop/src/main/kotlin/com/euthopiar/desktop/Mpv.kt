@@ -69,14 +69,41 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
         check(status >= 0) { "libmpv command ${args.first()} failed ($status)" }
     }
 
+    private val disabledHelpers = mutableSetOf<String>()
+
+    private fun configureEmbeddedPlayer() {
+        option("config", "no")
+        option("load-scripts", "no")
+        // mp_load_builtin_scripts runs independently of the user scripts directory.
+        // LuaJIT on Windows ARM64 can raise 0xe24c4a02 in those native threads.
+        val helpers = listOf("osc", "ytdl", "load-stats-overlay", "load-console", "load-osd-console",
+            "load-auto-profiles", "load-select", "load-positioning", "load-commands",
+            "load-context-menu", "d3d11-exclusive-fs")
+        for (name in helpers) {
+            if (name == "load-osd-console" && "load-console" in disabledHelpers) continue
+            val status = lib.mpv_set_option_string(handle, name, "no")
+            // MPV_ERROR_OPTION_NOT_FOUND indicates an older release or a build
+            // without this helper. All other option errors abort initialization.
+            if (status == -5) continue
+            check(status >= 0) { "libmpv rejected $name ($status)" }
+            disabledHelpers.add(name)
+        }
+    }
+
+    internal fun checkEmbeddedPlayer() {
+        check(disabledHelpers.all { property("options/$it") == "no" }) {
+            "libmpv unexpectedly enabled an embedded script or exclusive fullscreen"
+        }
+    }
+
     fun probe(): String {
         check(!closed && headless && context == null)
         context = checkNotNull(lib.mpv_create())
-        option("config", "no")
-        option("load-scripts", "no")
+        configureEmbeddedPlayer()
         option("vo", "null")
         option("ao", "null")
         check(lib.mpv_initialize(handle) >= 0)
+        checkEmbeddedPlayer()
         return checkNotNull(property("mpv-version")) + " FFmpeg " + checkNotNull(property("ffmpeg-version"))
     }
 
@@ -103,11 +130,9 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
         check(!closed && context == null)
         context = checkNotNull(lib.mpv_create()) { "Cannot create a libmpv context" }
         try {
-            option("config", "no")
+            configureEmbeddedPlayer()
             option("input-terminal", "no")
             option("terminal", "no")
-            option("load-scripts", "no")
-            option("ytdl", "no")
             option("input-default-bindings", "no")
             option("input-vo-keyboard", "no")
             option("osd-level", "0")
@@ -137,6 +162,7 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
                 "${it.key}: ${it.value}".replace("\\", "\\\\").replace(",", "\\,")
             })
             check(lib.mpv_initialize(handle) >= 0) { "Cannot initialize libmpv" }
+            checkEmbeddedPlayer()
             loaded = false
             finished = false
             lastDecoder = null
