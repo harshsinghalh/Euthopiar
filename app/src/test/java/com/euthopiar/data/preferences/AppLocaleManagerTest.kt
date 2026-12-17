@@ -1,6 +1,7 @@
 package com.euthopiar.data.preferences
 
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -22,7 +23,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+// EuthopiarApp starts process-lifetime maintenance. It can outlive the per-test
+// Android framework and race AppOpsManager initialization during the next test.
+@Config(sdk = [34], application = Application::class)
 class AppLocaleManagerTest {
 
     private lateinit var context: Context
@@ -39,6 +42,15 @@ class AppLocaleManagerTest {
     fun tearDown() = runBlocking {
         repository.setAppLanguageTag("")
         AppLocaleManager.saveTagSync(context, "")
+    }
+
+    @Test
+    fun localeSandbox_ownsAndroidStorageForItsEntireLifetime() {
+        assertEquals(Application::class.java, context.applicationContext.javaClass)
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        val (wrapped, _) = AppLocaleManager.createLocalizedContextWrapper(activity, "ar")
+        assertSame(context.applicationContext, wrapped.applicationContext)
+        assertEquals(context.externalCacheDirs.toList(), wrapped.externalCacheDirs.toList())
     }
 
     @Test

@@ -24,7 +24,8 @@ jobs:
           java-version: '21'
           distribution: temurin
       - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-36' 'build-tools;34.0.0'
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;34.0.0'
       - name: Run core URL contract tests using a non-secret client ID
         run: |
           test ! -e local.properties

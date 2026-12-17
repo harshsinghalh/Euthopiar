@@ -1226,3 +1226,7 @@ The list includes portable AndroidX and Coil imports so each call site can be au
 | `org.robolectric.annotation.Config` | JVM integration tests and Compose desktop UI tests | 252, 254, 255, 256, 257, 258, 260, 262, 268, 269, 270, 271, 277, 280, 281, 283, 286, 288, 290, 291, 293, 296, 297, 298, 300, 301, 303, 304 |
 | `org.robolectric.shadows.ShadowLooper` | JVM integration tests and Compose desktop UI tests | 277 |
 | `org.robolectric.shadows.ShadowNetworkCapabilities` | JVM integration tests and Compose desktop UI tests | 270 |
+
+## Android test isolation finding
+
+After extracting the service client adapters, a repeat of the Android suite exposed a timing-dependent failure in two existing AppLocaleManagerTest methods. Robolectric's ActivityThread had already been cleared when EuthopiarApp's process-lifetime maintenance coroutine reached AppCacheManager.kt at the externalCacheDirs lookup. The worker failed initializing AppOpsManager and a subsequent locale test saw NoClassDefFoundError. A previous complete app run passed. This concerns the Android test lifecycle. The locale suite now selects the Android framework Application class in its Robolectric configuration and verifies localized activity and application storage ownership directly. Production startup, Android cache policy and Android lifecycle code are unchanged.
