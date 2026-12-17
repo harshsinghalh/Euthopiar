@@ -66,3 +66,9 @@ Refrence Nuviou/
 Refrence Nuviou/**
 Refrence Nuviou/NuvioMobile/
 Refrence Nuviou/NuvioMobile
+
+# Desktop build outputs and explicit migration deliverables
+desktop/**/build/
+desktop/EuthopiarData/
+!/docs/
+!/scripts/

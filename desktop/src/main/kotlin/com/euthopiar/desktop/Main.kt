@@ -1,0 +1,202 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
+package com.euthopiar.desktop
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.v2.Window
+import androidx.compose.ui.window.v2.rememberWindowStateWithBounds
+import com.euthopiar.core.addons.ManagedAddon
+import com.euthopiar.core.model.MediaItem
+import com.euthopiar.data.cache.CacheCategory
+import com.euthopiar.data.local.AppDatabase
+import com.euthopiar.ui.theme.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicBoolean
+
+const val DISCLAIMER = "Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user."
+
+enum class Page { Home, Search, Library, Settings }
+
+class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog, val cache: DesktopCache) : AutoCloseable {
+    private var vault: Vault? = null
+    private val codec = Json { ignoreUnknownKeys = true }
+    var settings by mutableStateOf(Settings())
+        private set
+    var addons by mutableStateOf<List<ManagedAddon>>(emptyList())
+        private set
+    var page by mutableStateOf(Page.Home)
+    var selected by mutableStateOf<MediaItem?>(null)
+    var playing by mutableStateOf<Selection?>(null)
+    var warning by mutableStateOf<String?>(null)
+    var busy by mutableStateOf(false)
+    var unlocked by mutableStateOf(false)
+        private set
+    var needsPassword by mutableStateOf(false)
+        private set
+    val commands = Channel<Control>(capacity = 32)
+    var stopping by mutableStateOf(false)
+    var exiting by mutableStateOf(false)
+    private val closed = AtomicBoolean()
+
+    suspend fun task(message: String, action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        warning = null
+        try {
+            action()
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            System.err.println("event=session_failure cause=${failure.javaClass.simpleName}")
+            warning = message
+        } finally {
+            busy = false
+        }
+    }
+
+    suspend fun open(password: CharArray? = null) {
+        val store = withContext(Dispatchers.IO) {
+            if (password == null) systemVault(platform, paths.config)
+            else EncryptedVault(paths.config.resolve("preferences.enc"), password)
+        }
+        if (store == null) {
+            needsPassword = true
+            return
+        }
+        try {
+            settings = withContext(Dispatchers.IO) {
+                val data = store.get()
+                if (data == null) Settings() else codec.decodeFromString<Settings>(data)
+            }
+        } catch (failure: Exception) {
+            if (store is EncryptedVault) store.close()
+            throw failure
+        }
+        vault = store
+        unlocked = true
+        needsPassword = false
+        withContext(Dispatchers.IO) { cache.maintain(settings.maxMb, settings.days) }
+        addons = catalog.restore(settings.addons)
+        if (addons.size != settings.addons.size) warning = "Some addons could not be reached. Their settings are preserved."
+    }
+
+    suspend fun save(value: Settings) {
+        val target = checkNotNull(vault)
+        withContext(Dispatchers.IO) { target.save(codec.encodeToString(value)) }
+        settings = value
+    }
+
+    suspend fun add(url: String) {
+        val addon = catalog.install(url)
+        save(settings.copy(addons = (settings.addons + addon.manifestUrl).distinct()))
+        addons = addons.filterNot { it.manifestUrl == addon.manifestUrl } + addon
+        page = Page.Home
+    }
+
+    suspend fun remove(url: String) {
+        save(settings.copy(addons = settings.addons - url))
+        addons = addons.filterNot { it.manifestUrl == url }
+    }
+
+    fun back() {
+        when {
+            playing != null -> stopping = true
+            selected != null -> selected = null
+            else -> page = Page.Home
+        }
+    }
+
+    fun navigate(next: Page) {
+        selected = null
+        page = next
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        (vault as? EncryptedVault)?.close()
+        catalog.transport.close()
+        catalog.db.close()
+        cache.clear(CacheCategory.P2P_TORRENT)
+    }
+}
+
+fun main(args: Array<String>) {
+    val platform = Platform.current()
+    platform.configure()
+    val paths = AppPaths.resolve(platform, "--portable" in args).prepare()
+    val lock = try {
+        paths.acquire()
+    } catch (failure: IllegalStateException) {
+        System.err.println("event=instance_lock_busy")
+        return
+    }
+    lock.use {
+        val cache = DesktopCache(paths.cache, paths.downloads)
+        val session = Session(platform, paths, Catalog(Transport(), AppDatabase.open(paths.database)), cache)
+        session.use { runDesktop(it) }
+    }
+}
+
+private fun runDesktop(session: Session) = application(exitProcessOnExit = false) {
+    val state = rememberWindowStateWithBounds(initialSize = DpSize(1240.dp, 820.dp))
+    val fullscreen = {
+        state.requestPlacement(if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else WindowPlacement.Fullscreen)
+    }
+    LaunchedEffect(session.exiting, session.playing) {
+        if (session.exiting && session.playing == null) exitApplication()
+    }
+    Window(
+        title = "Euthopiar",
+        state = state,
+        minSize = DpSize(720.dp, 540.dp),
+        onCloseRequest = { session.exiting = true; session.stopping = true },
+        onPreviewKeyEvent = { event ->
+            when {
+                event.type != KeyEventType.KeyDown -> false
+                event.key == Key.Escape -> {
+                    if (state.placement == WindowPlacement.Fullscreen) fullscreen() else session.back()
+                    true
+                }
+                session.playing != null -> {
+                    if (event.key == Key.F) { fullscreen(); true }
+                    else keyActions[event.key]?.let { session.commands.trySend(it).isSuccess } ?: false
+                }
+                event.isCtrlPressed && event.key in listOf(Key.K, Key.F) ||
+                    (event.key == Key.Slash && session.page == Page.Home) -> {
+                    session.navigate(Page.Search)
+                    true
+                }
+                else -> false
+            }
+        }
+    ) {
+        MaterialTheme(
+            typography = com.euthopiar.ui.theme.Typography,
+            shapes = AppShapes,
+            colorScheme = darkColorScheme(primary = TextPrimary, onPrimary = Background,
+                background = Background, surface = SurfaceLow, onSurface = TextPrimary)
+        ) {
+            Surface(Modifier.fillMaxSize(), color = Background) {
+                val selection = session.playing
+                if (selection == null) Browser(session) else Player(session, selection, fullscreen)
+            }
+        }
+    }
+}
+
+private val keyActions = mapOf(
+    Key.Spacebar to Control.Pause, Key.DirectionLeft to Control.Back, Key.DirectionRight to Control.Forward,
+    Key.DirectionUp to Control.Louder, Key.DirectionDown to Control.Quieter, Key.M to Control.Mute,
+    Key.S to Control.Subtitle, Key.A to Control.Audio, Key.LeftBracket to Control.Slower, Key.RightBracket to Control.Faster,
+    Key.Comma to Control.EarlierAudio, Key.Period to Control.LaterAudio,
+    Key.Minus to Control.EarlierSubtitle, Key.Equals to Control.LaterSubtitle
+)

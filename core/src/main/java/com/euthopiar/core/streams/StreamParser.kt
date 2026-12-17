@@ -103,7 +103,7 @@ object StreamParser {
             } ?: emptyList()
 
             val (cleanUrl, combinedHeaders) = if (!url.isNullOrBlank()) {
-                com.euthopiar.core.network.PlayerPlaybackNetworking.extractUrlAndInlineHeaders(url, proxyHeaders)
+                com.euthopiar.core.network.StreamTransport.extractUrlAndInlineHeaders(url, proxyHeaders)
             } else {
                 Pair(url, proxyHeaders)
             }

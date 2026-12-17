@@ -1,0 +1,89 @@
+package com.euthopiar.desktop
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.SwingPanel
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.euthopiar.data.cache.CacheCategory
+import com.euthopiar.ui.icons.LucideIcons
+import com.sun.jna.Native
+import java.awt.Canvas
+import java.awt.BorderLayout
+import javax.swing.JPanel
+import kotlinx.coroutines.*
+
+@Composable
+fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
+    val canvas = remember { Canvas().apply { background = java.awt.Color.BLACK; isFocusable = false } }
+    var current by remember { mutableStateOf<PlaybackState?>(null) }
+    LaunchedEffect(selection) {
+        try {
+            withTimeout(5000) { while (!canvas.isDisplayable) delay(25) }
+            val handle = Native.getComponentID(canvas)
+            val start = s.catalog.resume(selection)
+            withContext(Dispatchers.IO) {
+                val source = selection.source
+                Mpv(s.platform, handle).use { engine ->
+                    engine.play(PlaybackRequest(requireNotNull(source.playableDirectUrl), source.headers, start,
+                        source.externalSubtitles.firstOrNull()?.url))
+                    var tick = 0
+                    while (isActive && !s.stopping) {
+                        s.commands.tryReceive().getOrNull()?.let(engine::control)
+                        val state = engine.poll()
+                        current = state
+                        if (state.finished) break
+                        if (++tick % 50 == 0) s.catalog.record(selection, state)
+                        delay(100)
+                    }
+                }
+            }
+        } catch (failure: TimeoutCancellationException) {
+            s.warning = "The video surface could not start. Try again."
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (missing: LinkageError) {
+            System.err.println("event=media_library_unavailable cause=${missing.javaClass.simpleName}")
+            s.warning = "Install libmpv 2 and its runtime dependencies, then retry."
+        } catch (failure: Exception) {
+            System.err.println("event=playback_failed cause=${failure.javaClass.simpleName}")
+            s.warning = "Playback failed. Check the stream and try another source."
+        } finally {
+            try {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    current?.let { s.catalog.record(selection, it) }
+                    s.cache.clear(CacheCategory.P2P_TORRENT)
+                }
+            } catch (failure: Exception) {
+                System.err.println("event=player_cleanup_failed cause=${failure.javaClass.simpleName}")
+                s.warning = "Playback ended, but progress or cache cleanup failed."
+            } finally {
+                s.stopping = false
+                s.playing = null
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(Color.Black)) {
+        SwingPanel(modifier = Modifier.weight(1f).fillMaxWidth(), factory = {
+            JPanel(BorderLayout()).apply { add(canvas, BorderLayout.CENTER) }
+        })
+        val state = current
+        if (state != null && state.durationMs > 0) {
+            LinearProgressIndicator({ (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
+        }
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(s::back) { Icon(LucideIcons.ArrowBack, "Back") }
+            Text(selection.item.title, Modifier.weight(1f), maxLines = 1)
+            for ((action, label) in listOf(Control.Back to "−10s", Control.Pause to if (state?.paused == true) "Play" else "Pause",
+                Control.Forward to "+10s", Control.Audio to "Audio", Control.Subtitle to "Subtitles")) {
+                TextButton({ s.commands.trySend(action) }) { Text(label) }
+            }
+            IconButton(fullscreen) { Icon(LucideIcons.Fullscreen, "Fullscreen") }
+        }
+    }
+}

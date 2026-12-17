@@ -1,0 +1,150 @@
+package com.euthopiar.desktop
+
+import com.sun.jna.Library
+import com.sun.jna.Native
+import com.sun.jna.Pointer
+import com.sun.jna.StringArray
+import java.nio.file.Path
+
+internal interface LibMpv : Library {
+    fun mpv_create(): Pointer?
+    fun mpv_initialize(handle: Pointer): Int
+    fun mpv_set_option_string(handle: Pointer, name: String, value: String): Int
+    fun mpv_get_property_string(handle: Pointer, name: String): Pointer?
+    fun mpv_command(handle: Pointer, args: StringArray): Int
+    fun mpv_wait_event(handle: Pointer, timeout: Double): Pointer
+    fun mpv_free(value: Pointer)
+    fun mpv_terminate_destroy(handle: Pointer)
+}
+
+/** One handle per playback session. All native calls run on the owning playback thread. */
+class Mpv(private val platform: Platform, private val windowId: Long? = null, private val headless: Boolean = false) : MediaEngine {
+    private val lib = Native.load(platform.mpv, LibMpv::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8"))
+    private var context: Pointer? = null
+    private var lastDecoder: String? = null
+    private var loaded = false
+    private var finished = false
+    private val handle get() = checkNotNull(context)
+
+    private fun option(key: String, value: String) {
+        val status = lib.mpv_set_option_string(handle, key, value)
+        check(status >= 0) { "libmpv rejected $key ($status)" }
+    }
+
+    private fun property(key: String): String? {
+        val ptr = lib.mpv_get_property_string(handle, key) ?: return null
+        return try { ptr.getString(0, "UTF-8") } finally { lib.mpv_free(ptr) }
+    }
+
+    private fun command(vararg args: String) {
+        val status = lib.mpv_command(handle, StringArray(args, "UTF-8"))
+        check(status >= 0) { "libmpv command ${args.first()} failed ($status)" }
+    }
+
+    override fun play(request: PlaybackRequest) {
+        checkedUrl(request.url)
+        request.subtitle?.let(::checkedUrl)
+        validateStreamHeaders(request.headers)
+        start(request)
+    }
+
+    fun playLocal(file: Path) {
+        require(file.isAbsolute && java.nio.file.Files.isRegularFile(file))
+        start(PlaybackRequest(file.toString()))
+    }
+
+    private fun start(request: PlaybackRequest) {
+        check(context == null)
+        context = checkNotNull(lib.mpv_create()) { "Cannot create a libmpv context" }
+        try {
+            option("config", "no")
+            option("load-scripts", "no")
+            option("ytdl", "no")
+            option("input-default-bindings", "no")
+            option("input-vo-keyboard", "no")
+            option("osd-level", "0")
+            option("network-timeout", "15")
+            option("tls-verify", "yes")
+            option("sub-auto", "no")
+            option("audio-file-auto", "no")
+            option("access-references", "no")
+            option("keep-open", "yes")
+            option("tone-mapping", "auto")
+            if (headless) {
+                option("vo", "null")
+                option("ao", "null")
+                option("hwdec", "no")
+            } else {
+                if (windowId != null) option("wid", windowId.toString())
+                val candidates = platform.decoders.joinToString(",")
+                if (lib.mpv_set_option_string(handle, "hwdec", candidates) < 0) {
+                    System.err.println("event=decoder_fallback reason=unsupported_list selected=software")
+                    option("hwdec", "no")
+                }
+            }
+            if (request.positionMs > 0) option("start", (request.positionMs / 1000.0).toString())
+            val headers = request.headers.filterKeys { !it.equals("User-Agent", true) }
+            option("user-agent", request.headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: "Euthopiar/1.9.2")
+            if (headers.isNotEmpty()) option("http-header-fields", headers.entries.joinToString(",") {
+                "${it.key}: ${it.value}".replace("\\", "\\\\").replace(",", "\\,")
+            })
+            check(lib.mpv_initialize(handle) >= 0) { "Cannot initialize libmpv" }
+            loaded = false
+            finished = false
+            lastDecoder = null
+            command("loadfile", request.url, "replace")
+            if (request.subtitle != null) command("sub-add", requireNotNull(request.subtitle), "select")
+        } catch (failure: Exception) {
+            close()
+            throw failure
+        }
+    }
+
+    override fun control(action: Control) = when (action) {
+        Control.Pause -> command("cycle", "pause")
+        Control.Forward -> command("seek", "10", "relative")
+        Control.Back -> command("seek", "-10", "relative")
+        Control.Louder -> command("add", "volume", "5")
+        Control.Quieter -> command("add", "volume", "-5")
+        Control.Mute -> command("cycle", "mute")
+        Control.Subtitle -> command("cycle", "sub")
+        Control.Audio -> command("cycle", "audio")
+        Control.Faster -> command("add", "speed", "0.1")
+        Control.Slower -> command("add", "speed", "-0.1")
+        Control.EarlierAudio -> command("add", "audio-delay", "-0.05")
+        Control.LaterAudio -> command("add", "audio-delay", "0.05")
+        Control.EarlierSubtitle -> command("add", "sub-delay", "-0.05")
+        Control.LaterSubtitle -> command("add", "sub-delay", "0.05")
+    }
+
+    override fun poll(): PlaybackState {
+        // mpv_event begins with event_id, error, reply_userdata and data on both 64-bit ABIs.
+        while (true) {
+            val event = lib.mpv_wait_event(handle, 0.0)
+            when (event.getInt(0)) {
+                0 -> break
+                1 -> finished = true
+                7 -> {
+                    val end = event.getPointer(16)
+                    if (end != null && end.getInt(0) == 4) error("Playback failed (${end.getInt(4)})")
+                    finished = true
+                }
+                8 -> loaded = true
+            }
+        }
+        val decoder = if (loaded) property("hwdec-current") else null
+        if (decoder != null && decoder != lastDecoder) {
+            System.err.println("event=decoder_selected decoder=$decoder order=${platform.decoders}")
+            lastDecoder = decoder
+        }
+        fun ms(key: String) = ((property(key)?.toDoubleOrNull() ?: 0.0) * 1000).toLong()
+        return PlaybackState(ms("time-pos"), ms("duration"), property("pause") == "yes",
+            decoder, finished || property("eof-reached") == "yes")
+    }
+
+    override fun close() {
+        val active = context ?: return
+        context = null
+        lib.mpv_terminate_destroy(active)
+    }
+}

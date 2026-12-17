@@ -211,9 +211,7 @@ object AddonMetaParser {
                 directors = directors
             )
         } catch (e: Exception) {
-            try {
-                android.util.Log.w("AddonMetaParser", "Failed to parse meta: ${e.message}", e)
-            } catch (_: Throwable) {}
+            println("event=invalid_addon_meta cause=${e::class.simpleName}")
             null
         }
     }

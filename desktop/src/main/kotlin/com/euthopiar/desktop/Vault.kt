@@ -1,0 +1,115 @@
+package com.euthopiar.desktop
+
+import com.sun.jna.platform.win32.Crypt32Util
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import org.bouncycastle.crypto.generators.Argon2BytesGenerator
+import org.bouncycastle.crypto.params.Argon2Parameters
+
+interface Vault {
+    fun get(): String?
+    fun save(value: String)
+}
+
+private val random = SecureRandom()
+private fun nonce(size: Int) = ByteArray(size).also(random::nextBytes)
+
+private fun atomicSecret(path: Path, bytes: ByteArray) {
+    val attributes = if (path.fileSystem.supportedFileAttributeViews().contains("posix")) {
+        arrayOf(PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+    } else emptyArray()
+    val tmp = Files.createTempFile(path.parent, ".vault", ".tmp", *attributes)
+    try {
+        Files.write(tmp, bytes)
+        Files.move(tmp, path, ATOMIC_MOVE, REPLACE_EXISTING)
+    } finally {
+        Files.deleteIfExists(tmp)
+    }
+}
+
+private fun readSecret(path: Path): ByteArray? {
+    if (Files.notExists(path, NOFOLLOW_LINKS)) return null
+    require(Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) in 1L..1_048_576L)
+    return Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(1_048_576) }
+}
+
+private class WindowsVault(private val path: Path) : Vault {
+    override fun get() = readSecret(path)?.let { Crypt32Util.cryptUnprotectData(it).decodeToString() }
+    override fun save(value: String) = atomicSecret(path, Crypt32Util.cryptProtectData(value.encodeToByteArray()))
+}
+
+private class SecretService(private val id: String) : Vault {
+    private fun call(command: List<String>, data: String? = null): String? {
+        val process = ProcessBuilder(listOf("/usr/bin/secret-tool") + command + listOf("application", "com.euthopiar.Desktop", "store", id))
+            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        try {
+            process.outputStream.use { if (data != null) it.write(data.encodeToByteArray()) }
+            check(process.waitFor(12, TimeUnit.SECONDS)) { "Secret Service timed out" }
+            if (data == null && process.exitValue() == 1) return null
+            check(process.exitValue() == 0) { "Secret Service unavailable" }
+            return process.inputStream.bufferedReader().use { it.readText().trimEnd() }
+        } finally {
+            if (process.isAlive) process.destroyForcibly()
+        }
+    }
+
+    override fun get() = call(listOf("lookup"))
+    override fun save(value: String) {
+        call(listOf("store", "--label=Euthopiar Desktop"), value)
+        check(get() == value) { "Could not verify stored credentials" }
+    }
+}
+
+class EncryptedVault(private val path: Path, private val password: CharArray) : Vault, AutoCloseable {
+    init { require(password.size >= 12) }
+
+    private fun transform(mode: Int, salt: ByteArray, iv: ByteArray, data: ByteArray): ByteArray {
+        val key = ByteArray(32)
+        val kdf = Argon2BytesGenerator()
+        kdf.init(Argon2Parameters.Builder(Argon2Parameters.ARGON2_id)
+            .withSalt(salt).withMemoryAsKB(65536).withIterations(3).withParallelism(1).build())
+        try {
+            kdf.generateBytes(password, key)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+            cipher.updateAAD("com.euthopiar.Desktop/v1".encodeToByteArray())
+            return cipher.doFinal(data)
+        } finally {
+            key.fill(0)
+        }
+    }
+
+    override fun get(): String? {
+        val bytes = readSecret(path) ?: return null
+        require(bytes.size >= 45 && bytes.first() == 1.toByte())
+        return transform(Cipher.DECRYPT_MODE, bytes.copyOfRange(1, 17), bytes.copyOfRange(17, 29),
+            bytes.copyOfRange(29, bytes.size)).decodeToString(throwOnInvalidSequence = true)
+    }
+
+    override fun save(value: String) {
+        val salt = nonce(16)
+        val iv = nonce(12)
+        val encrypted = transform(Cipher.ENCRYPT_MODE, salt, iv, value.encodeToByteArray())
+        atomicSecret(path, byteArrayOf(1) + salt + iv + encrypted)
+    }
+
+    override fun close() = password.fill('\u0000')
+}
+
+fun systemVault(os: Platform, config: Path): Vault? {
+    if (os == Platform.Windows) return WindowsVault(config.resolve("preferences.dpapi"))
+    if (Files.exists(config.resolve("preferences.enc")) || !Files.isExecutable(Path.of("/usr/bin/secret-tool"))) return null
+    val marker = config.resolve("keyring.id")
+    val id = readSecret(marker) ?: nonce(24).also { atomicSecret(marker, it) }
+    return SecretService(Base64.getUrlEncoder().encodeToString(id))
+}
