@@ -1,5 +1,6 @@
 package com.euthopiar.desktop
 
+@kotlinx.serialization.Serializable
 data class PlaybackRequest(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
@@ -7,6 +8,7 @@ data class PlaybackRequest(
     val subtitle: String? = null
 )
 
+@kotlinx.serialization.Serializable
 data class PlaybackState(
     val positionMs: Long, val durationMs: Long, val paused: Boolean,
     val decoder: String?, val finished: Boolean

@@ -5,6 +5,7 @@ package com.euthopiar.desktop
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.*
@@ -19,6 +20,8 @@ import com.euthopiar.data.local.AppDatabase
 import com.euthopiar.ui.theme.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -42,6 +45,9 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
         private set
     var needsPassword by mutableStateOf(false)
         private set
+    val trackers = Trackers(this)
+    val debrid = com.euthopiar.core.debrid.DebridManager()
+    private val settingsLock = Mutex()
     val commands = Channel<Control>(capacity = 32)
     var stopping by mutableStateOf(false)
     var exiting by mutableStateOf(false)
@@ -53,6 +59,9 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
         warning = null
         try {
             action()
+        } catch (failure: TimeoutCancellationException) {
+            System.err.println("event=session_timeout")
+            warning = "The operation timed out. Please try again."
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
@@ -89,7 +98,8 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
         if (addons.size != settings.addons.size) warning = "Some addons could not be reached. Their settings are preserved."
     }
 
-    suspend fun save(value: Settings) {
+    suspend fun update(change: (Settings) -> Settings) = settingsLock.withLock {
+        val value = change(settings)
         val target = checkNotNull(vault)
         withContext(Dispatchers.IO) { target.save(codec.encodeToString(value)) }
         settings = value
@@ -97,13 +107,13 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
 
     suspend fun add(url: String) {
         val addon = catalog.install(url)
-        save(settings.copy(addons = (settings.addons + addon.manifestUrl).distinct()))
+        update { it.copy(addons = (it.addons + addon.manifestUrl).distinct()) }
         addons = addons.filterNot { it.manifestUrl == addon.manifestUrl } + addon
         page = Page.Home
     }
 
     suspend fun remove(url: String) {
-        save(settings.copy(addons = settings.addons - url))
+        update { it.copy(addons = it.addons - url) }
         addons = addons.filterNot { it.manifestUrl == url }
     }
 
@@ -122,6 +132,7 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        trackers.close()
         (vault as? EncryptedVault)?.close()
         catalog.transport.close()
         catalog.db.close()
@@ -131,6 +142,7 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
 
 fun main(args: Array<String>) {
     val platform = Platform.current()
+    if (args.size == 3 && args[0] == "--playback-worker") return runPlaybackWorker(platform, args[1].toLong(), args[2])
     platform.configure()
     val paths = AppPaths.resolve(platform, "--portable" in args).prepare()
     val lock = try {
@@ -180,7 +192,10 @@ private fun runDesktop(session: Session) = application(exitProcessOnExit = false
         }
     ) {
         MaterialTheme(
-            typography = com.euthopiar.ui.theme.Typography,
+            typography = com.euthopiar.ui.theme.Typography.copy(
+                labelLarge = AppTypography.labelLarge.copy(color = Color.Unspecified),
+                labelMedium = AppTypography.labelMedium.copy(color = Color.Unspecified)
+            ),
             shapes = AppShapes,
             colorScheme = darkColorScheme(primary = TextPrimary, onPrimary = Background,
                 background = Background, surface = SurfaceLow, onSurface = TextPrimary)

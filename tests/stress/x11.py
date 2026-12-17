@@ -1,0 +1,111 @@
+"""Packaged launch -> install -> save -> render -> pause -> back -> quit, on an isolated 1440x960 Xvfb."""
+import ctypes as c
+import os
+from pathlib import Path
+import sqlite3
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+def wait_for(check, label, seconds=30):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        value = check()
+        if value:
+            return value
+        time.sleep(.2)
+    raise TimeoutError(label)
+
+def xdo(*args):
+    return sp.check_output(["xdotool", *map(str, args)], text=True).strip()
+
+def find_window():
+    result = sp.run(["xdotool", "search", "--onlyvisible", "--name", "^Euthopiar$"], capture_output=True, text=True)
+    if result.returncode == 0:
+        return int(result.stdout.splitlines()[0])
+    return None
+
+def close_window(window):
+    # Xvfb has no window manager. Send the same WM_DELETE_WINDOW message as a title bar close.
+    x = c.CDLL("libX11.so.6")
+    x.XOpenDisplay.restype = c.c_void_p
+    d = c.c_void_p(x.XOpenDisplay(None))
+    class Message(c.Structure):
+        _fields_ = [("type", c.c_int), ("serial", c.c_ulong), ("send_event", c.c_int), ("display", c.c_void_p),
+                    ("window", c.c_ulong), ("message_type", c.c_ulong), ("format", c.c_int), ("data", c.c_long * 5),
+                    ("padding", c.c_byte * 128)]
+    event = Message(type=33, display=d, window=window, message_type=x.XInternAtom(d, b"WM_PROTOCOLS", 0), format=32)
+    event.data[0] = x.XInternAtom(d, b"WM_DELETE_WINDOW", 0)
+    assert x.XSendEvent(d, window, 0, 0, c.byref(event))
+    x.XSync(d, 0)
+    x.XCloseDisplay(d)
+
+def click(x, y):
+    xdo("mousemove", x, y, "click", 1)
+    time.sleep(.5)
+
+def test(binary, folder):
+    assert xdo("getdisplaygeometry") == "1440 960" and find_window() is None
+    env = dict(os.environ, XDG_DATA_HOME=str(folder/"data"), XDG_CACHE_HOME=str(folder/"cache"),
+               XDG_CONFIG_HOME=str(folder/"config"), DBUS_SESSION_BUS_ADDRESS="")
+    with (folder/"addon.log").open("w") as network, (folder/"app.log").open("w") as log:
+        fixture = sp.Popen([sys.executable, str(Path(__file__).with_name("addon.py"))],
+                           stdout=sp.PIPE, stderr=network, text=True)
+        app = None
+        try:
+            url = fixture.stdout.readline().strip()
+            assert url.startswith("http://127.0.0.1:")
+            app = sp.Popen([binary], env=env, stdout=log, stderr=sp.STDOUT)
+            win = wait_for(find_window, "desktop launch")
+            xdo("windowfocus", win)
+            time.sleep(4)
+            click(196, 344)
+            xdo("type", "temporary-test-profile")
+            time.sleep(.5)
+            click(165, 422)
+            time.sleep(2)
+            click(208, 328)
+            xdo("type", url)
+            time.sleep(.5)
+            click(825, 323)
+            def request(path):
+                wait_for(lambda: path in (folder/"addon.log").read_text(), path, 12)
+                time.sleep(1)
+            request("/catalog/movie/")
+            click(325, 463)
+            click(166, 461)
+            request("/stream/movie/")
+            click(323, 619)
+            request("/test.mp4 HTTP/1.1\" 200")
+            wait_for(lambda: "event=decoder_selected" in (folder/"app.log").read_text(), "first frame")
+            time.sleep(2)
+            xdo("key", "space")
+            time.sleep(.5)
+            xdo("key", "Escape")
+            time.sleep(2)
+            lock = sp.run([binary], env=env, capture_output=True, timeout=15, check=True, text=True)
+            assert "event=instance_lock_busy" in lock.stderr
+            close_window(win)
+            assert app.wait(timeout=15) == 0
+            db = folder/"data/euthopiar/euthopiar_database"
+            assert db.exists() and not Path(str(db)+"-wal").exists()
+            with sqlite3.connect(db) as sql:
+                assert sql.execute("SELECT title,isDirty FROM watchlist").fetchall() == [("Decoder test", 1)]
+                position, duration, completed = sql.execute("SELECT currentPositionMs,durationMs,isCompleted FROM playback_history").fetchone()
+                assert 1000 < position < duration == 20000 and not completed
+                assert sql.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+            print("PASS playback, lock, progress, WAL and clean exit", position, flush=True)
+        finally:
+            for process in [app, fixture]:
+                if process and process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=10)
+            print((folder/"app.log").read_text())
+            print((folder/"addon.log").read_text())
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1] != "--isolated-xvfb":
+        sys.exit("Requires an isolated 1440x960 Xvfb and a non-portable packaged launcher")
+    with tempfile.TemporaryDirectory() as tmp:
+        test(str(Path(sys.argv[2]).resolve(strict=True)), Path(tmp))

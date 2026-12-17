@@ -1,7 +1,6 @@
 package com.euthopiar.core.sync.supabase
 
-import com.euthopiar.core.BuildConfig
-import com.euthopiar.core.network.DohDns
+import com.euthopiar.core.network.ClientPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
@@ -22,10 +21,10 @@ import java.io.IOException
 import java.net.URLEncoder
 
 class SupabaseRestClient(
-    private val supabaseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/'),
-    private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY,
+    private val supabaseUrl: String = ClientPlatform.SUPABASE_URL.trimEnd('/'),
+    private val anonKey: String = ClientPlatform.SUPABASE_ANON_KEY,
     private val tokenAuthenticator: SupabaseTokenAuthenticator,
-    baseClient: OkHttpClient = DohDns.createOkHttpClient()
+    baseClient: OkHttpClient = ClientPlatform.http()
 ) {
     private val httpClient: OkHttpClient = baseClient.newBuilder()
         .authenticator(tokenAuthenticator)
@@ -102,13 +101,13 @@ class SupabaseRestClient(
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     val err = response.body?.string() ?: ""
-                    android.util.Log.e("SupabaseRestClient", "Upsert account failed [${response.code}]: $err")
+                    ClientPlatform.error("SupabaseRestClient", "Upsert account failed [${response.code}]: $err")
                     return@withContext Result.failure(IOException("Upsert account failed [${response.code}]: $err"))
                 }
                 Result.success(Unit)
             }
         } catch (e: Exception) {
-            android.util.Log.e("SupabaseRestClient", "Upsert account exception", e)
+            ClientPlatform.error("SupabaseRestClient", "Upsert account exception", e)
             Result.failure(e)
         }
     }
@@ -118,7 +117,7 @@ class SupabaseRestClient(
             val body = encodePostgrestObject(profile, CloudUserProfile.serializer())
             postProfilesWithSchemaFallback(body, "Upsert profile")
         } catch (e: Exception) {
-            android.util.Log.e("SupabaseRestClient", "Upsert profile exception", e)
+            ClientPlatform.error("SupabaseRestClient", "Upsert profile exception", e)
             Result.failure(e)
         }
     }
@@ -130,7 +129,7 @@ class SupabaseRestClient(
             val body = encodeUniformPostgrestBatchString(deduped, CloudUserProfile.serializer())
             postProfilesWithSchemaFallback(body, "Upsert profiles batch")
         } catch (e: Exception) {
-            android.util.Log.e("SupabaseRestClient", "Upsert profiles batch exception", e)
+            ClientPlatform.error("SupabaseRestClient", "Upsert profiles batch exception", e)
             Result.failure(e)
         }
     }
@@ -156,10 +155,10 @@ class SupabaseRestClient(
             val stripped = stripJsonKey(bodyJson, "equipped_cosmetics")
             val (retryCode, retryErr) = executePost(stripped)
             if (retryCode == 200) return Result.success(Unit)
-            android.util.Log.e("SupabaseRestClient", "$label failed after schema fallback [$retryCode]: $retryErr")
+            ClientPlatform.error("SupabaseRestClient", "$label failed after schema fallback [$retryCode]: $retryErr")
             return Result.failure(IOException("$label failed [$retryCode]: $retryErr"))
         }
-        android.util.Log.e("SupabaseRestClient", "$label failed [$code]: $err")
+        ClientPlatform.error("SupabaseRestClient", "$label failed [$code]: $err")
         return Result.failure(IOException("$label failed [$code]: $err"))
     }
 
@@ -308,13 +307,13 @@ class SupabaseRestClient(
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     val err = response.body?.string() ?: ""
-                    android.util.Log.e("SupabaseRestClient", "Upsert playback batch failed [${response.code}]: $err")
+                    ClientPlatform.error("SupabaseRestClient", "Upsert playback batch failed [${response.code}]: $err")
                     return@withContext Result.failure(IOException("Upsert playback batch failed [${response.code}]: $err"))
                 }
                 Result.success(Unit)
             }
         } catch (e: Exception) {
-            android.util.Log.e("SupabaseRestClient", "Upsert playback batch exception", e)
+            ClientPlatform.error("SupabaseRestClient", "Upsert playback batch exception", e)
             Result.failure(e)
         }
     }
@@ -347,7 +346,7 @@ class SupabaseRestClient(
                 val pageList = httpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         val err = response.body?.string() ?: ""
-                        android.util.Log.e("SupabaseRestClient", "Pull playback failed [${response.code}]: $err")
+                        ClientPlatform.error("SupabaseRestClient", "Pull playback failed [${response.code}]: $err")
                         return@withContext Result.failure(IOException("Pull playback failed [${response.code}]: $err"))
                     }
                     val raw = response.body?.string() ?: "[]"
@@ -364,7 +363,7 @@ class SupabaseRestClient(
 
             Result.success(allResults)
         } catch (e: Exception) {
-            android.util.Log.e("SupabaseRestClient", "Pull playback exception", e)
+            ClientPlatform.error("SupabaseRestClient", "Pull playback exception", e)
             Result.failure(e)
         }
     }
@@ -391,13 +390,13 @@ class SupabaseRestClient(
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     val err = response.body?.string() ?: ""
-                    android.util.Log.e("SupabaseRestClient", "Upsert watchlist batch failed [${response.code}]: $err")
+                    ClientPlatform.error("SupabaseRestClient", "Upsert watchlist batch failed [${response.code}]: $err")
                     return@withContext Result.failure(IOException("Upsert watchlist batch failed [${response.code}]: $err"))
                 }
                 Result.success(Unit)
             }
         } catch (e: Exception) {
-            android.util.Log.e("SupabaseRestClient", "Upsert watchlist batch exception", e)
+            ClientPlatform.error("SupabaseRestClient", "Upsert watchlist batch exception", e)
             Result.failure(e)
         }
     }
@@ -430,7 +429,7 @@ class SupabaseRestClient(
                 val pageList = httpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         val err = response.body?.string() ?: ""
-                        android.util.Log.e("SupabaseRestClient", "Pull watchlist failed [${response.code}]: $err")
+                        ClientPlatform.error("SupabaseRestClient", "Pull watchlist failed [${response.code}]: $err")
                         return@withContext Result.failure(IOException("Pull watchlist failed [${response.code}]: $err"))
                     }
                     val raw = response.body?.string() ?: "[]"
@@ -447,7 +446,7 @@ class SupabaseRestClient(
 
             Result.success(allResults)
         } catch (e: Exception) {
-            android.util.Log.e("SupabaseRestClient", "Pull watchlist exception", e)
+            ClientPlatform.error("SupabaseRestClient", "Pull watchlist exception", e)
             Result.failure(e)
         }
     }
@@ -573,13 +572,13 @@ class SupabaseRestClient(
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     val err = response.body?.string() ?: ""
-                    android.util.Log.e("SupabaseRestClient", "Upsert addons batch failed [${response.code}]: $err")
+                    ClientPlatform.error("SupabaseRestClient", "Upsert addons batch failed [${response.code}]: $err")
                     return@withContext Result.failure(IOException("Upsert addons batch failed [${response.code}]: $err"))
                 }
                 Result.success(Unit)
             }
         } catch (e: Exception) {
-            android.util.Log.e("SupabaseRestClient", "Upsert addons batch exception", e)
+            ClientPlatform.error("SupabaseRestClient", "Upsert addons batch exception", e)
             Result.failure(e)
         }
     }
@@ -612,7 +611,7 @@ class SupabaseRestClient(
                 val pageList = httpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         val err = response.body?.string() ?: ""
-                        android.util.Log.e("SupabaseRestClient", "Pull addons failed [${response.code}]: $err")
+                        ClientPlatform.error("SupabaseRestClient", "Pull addons failed [${response.code}]: $err")
                         return@withContext Result.failure(IOException("Pull addons failed [${response.code}]: $err"))
                     }
                     val raw = response.body?.string() ?: "[]"
@@ -629,7 +628,7 @@ class SupabaseRestClient(
 
             Result.success(allResults)
         } catch (e: Exception) {
-            android.util.Log.e("SupabaseRestClient", "Pull addons exception", e)
+            ClientPlatform.error("SupabaseRestClient", "Pull addons exception", e)
             Result.failure(e)
         }
     }

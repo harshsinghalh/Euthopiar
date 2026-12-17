@@ -45,6 +45,7 @@ composeCompiler {
 compose.desktop {
     application {
         mainClass = "com.euthopiar.desktop.MainKt"
+        jvmArgs += listOf("--enable-native-access=ALL-UNNAMED")
         providers.environmentVariable("EUTHOPIAR_JBR").orNull?.let { javaHome = it }
         buildTypes.release.aot { mode = AotMode.AotPrebuild }
         nativeDistributions {

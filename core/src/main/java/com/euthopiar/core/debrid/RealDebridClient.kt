@@ -1,6 +1,6 @@
 package com.euthopiar.core.debrid
 
-import com.euthopiar.core.network.DohDns
+import com.euthopiar.core.network.ClientPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -10,7 +10,7 @@ import okhttp3.Request
 import java.io.IOException
 
 class RealDebridClient(
-    private val httpClient: OkHttpClient = DohDns.createOkHttpClient()
+    private val httpClient: OkHttpClient = ClientPlatform.http()
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 

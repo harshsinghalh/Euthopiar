@@ -10,6 +10,7 @@ import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.FutureTask
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -53,17 +54,22 @@ private class SecretService(private val id: String) : Vault {
         val process = ProcessBuilder(listOf("/usr/bin/secret-tool") + command + listOf("application", "com.euthopiar.Desktop", "store", id))
             .redirectError(ProcessBuilder.Redirect.DISCARD).start()
         try {
-            process.outputStream.use { if (data != null) it.write(data.encodeToByteArray()) }
+            val io = FutureTask {
+                process.outputStream.use { if (data != null) it.write(data.encodeToByteArray()) }
+                process.inputStream.bufferedReader().use { it.readText().trimEnd() }
+            }
+            Thread.startVirtualThread(io)
             check(process.waitFor(12, TimeUnit.SECONDS)) { "Secret Service timed out" }
+            val result = io.get(1, TimeUnit.SECONDS)
             if (data == null && process.exitValue() == 1) return null
             check(process.exitValue() == 0) { "Secret Service unavailable" }
-            return process.inputStream.bufferedReader().use { it.readText().trimEnd() }
+            return result
         } finally {
             if (process.isAlive) process.destroyForcibly()
         }
     }
 
-    override fun get() = call(listOf("lookup"))
+    override fun get() = checkNotNull(call(listOf("lookup"))) { "Keyring item missing or locked" }
     override fun save(value: String) {
         call(listOf("store", "--label=Euthopiar Desktop"), value)
         check(get() == value) { "Could not verify stored credentials" }
@@ -110,6 +116,18 @@ fun systemVault(os: Platform, config: Path): Vault? {
     if (os == Platform.Windows) return WindowsVault(config.resolve("preferences.dpapi"))
     if (Files.exists(config.resolve("preferences.enc")) || !Files.isExecutable(Path.of("/usr/bin/secret-tool"))) return null
     val marker = config.resolve("keyring.id")
-    val id = readSecret(marker) ?: nonce(24).also { atomicSecret(marker, it) }
-    return SecretService(Base64.getUrlEncoder().encodeToString(id))
+    fun service(id: ByteArray) = SecretService(Base64.getUrlEncoder().encodeToString(id))
+    // A temporary D-Bus failure must never mask or overwrite an existing vault.
+    readSecret(marker)?.let { return service(it) }
+    if (System.getenv("DBUS_SESSION_BUS_ADDRESS").isNullOrBlank()) return null
+    val id = nonce(24)
+    val store = service(id)
+    try {
+        store.save("{}")
+    } catch (failure: Exception) {
+        System.err.println("event=keyring_unavailable cause=${failure.javaClass.simpleName}")
+        return null
+    }
+    atomicSecret(marker, id)
+    return store
 }

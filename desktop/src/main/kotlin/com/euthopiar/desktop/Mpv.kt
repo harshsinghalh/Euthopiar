@@ -58,6 +58,8 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
         context = checkNotNull(lib.mpv_create()) { "Cannot create a libmpv context" }
         try {
             option("config", "no")
+            option("input-terminal", "no")
+            option("terminal", "no")
             option("load-scripts", "no")
             option("ytdl", "no")
             option("input-default-bindings", "no")

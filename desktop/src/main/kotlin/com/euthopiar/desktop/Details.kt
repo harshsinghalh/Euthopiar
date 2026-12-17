@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.ui.unit.dp
+import com.euthopiar.core.debrid.DebridProviderType
 import com.euthopiar.core.model.*
 import com.euthopiar.core.streams.StreamItem
 import com.euthopiar.data.cache.CacheCategory
@@ -50,6 +51,7 @@ fun Details(s: Session, item: MediaItem) {
             s.warning = "Stream lookup failed. Check your addons."
         } finally { fetching = false }
     }
+    val scope = rememberCoroutineScope()
     val media = detail
     val episodes = media?.episodes.orEmpty()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 36.dp),
@@ -104,6 +106,69 @@ fun Details(s: Session, item: MediaItem) {
                         .joinToString("   ·   "), Modifier.padding(start = 18.dp))
                 }
             }
+            val key = s.settings.debrid[DebridProviderType.REAL_DEBRID]
+            if (key != null) {
+                TextButton({
+                    scope.launch {
+                        s.task("Real-Debrid could not resolve this link.") {
+                            val direct = s.debrid.resolveStream(DebridProviderType.REAL_DEBRID, key,
+                                requireNotNull(source.playableDirectUrl)).getOrThrow()
+                            if (s.selected == item) {
+                                s.playing = Selection(item, episode, source.copy(url = direct.url, headers = direct.headers))
+                            }
+                        }
+                    }
+                }, Modifier.padding(start = 36.dp)) { Text("Open through Real-Debrid") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Integrations(s: Session) {
+    val scope = rememberCoroutineScope()
+    val apiKey = remember { TextFieldState() }
+    var provider by remember { mutableStateOf(DebridProviderType.REAL_DEBRID) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Playback tracking", style = AppTypography.titleLarge)
+        Text("Connect an account to share playback activity for matching IMDb and TMDB titles.", color = TextSecondary)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (kind in Tracker.entries) {
+                val linked = if (kind == Tracker.Trakt) s.settings.trakt != null else s.settings.simkl != null
+                OutlinedButton({
+                    scope.launch {
+                        s.task("Check the $kind client ID and registered loopback redirect, then try again.") {
+                            if (!linked) s.trackers.connect(kind)
+                            else s.update { if (kind == Tracker.Trakt) it.copy(trakt = null, redirect = null) else it.copy(simkl = null) }
+                        }
+                    }
+                }, enabled = !s.busy) { Text(if (linked) "Disconnect $kind" else "Connect $kind") }
+            }
+        }
+        Text("Debrid accounts", style = AppTypography.titleLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            for (kind in DebridProviderType.entries.filter { it != DebridProviderType.NONE }) {
+                FilterChip(kind == provider, { provider = kind; apiKey.clearText() }, { Text(kind.displayName) }, enabled = !s.busy)
+            }
+        }
+        if (provider in s.settings.debrid) {
+            TextButton({
+                scope.launch { s.task("Could not remove account.") { s.update { it.copy(debrid = it.debrid - provider) } } }
+            }, enabled = !s.busy) { Text("Remove verified account") }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                OutlinedSecureTextField(apiKey, label = { Text("API key") })
+                Button({
+                    scope.launch {
+                        s.task("Could not verify the account or save its key.") {
+                            val value = apiKey.text.toString().trim()
+                            check(s.debrid.verifyAccount(provider, value).getOrThrow().provider.isNotBlank())
+                            s.update { it.copy(debrid = it.debrid + (provider to value)) }
+                            apiKey.clearText()
+                        }
+                    }
+                }, enabled = apiKey.text.isNotBlank() && !s.busy) { Text("Verify and save", color = LocalContentColor.current) }
+            }
         }
     }
 }
@@ -139,7 +204,7 @@ fun Preferences(s: Session) {
                         }
                     }
                 }, Modifier.padding(top = 16.dp), enabled = !s.busy && (!s.needsPassword || password.text.length >= 12)) {
-                    Text("Unlock settings")
+                    Text("Unlock settings", color = LocalContentColor.current)
                 }
             }
         } else {
@@ -154,7 +219,7 @@ fun Preferences(s: Session) {
                             s.add(manifest.text.toString())
                             manifest.clearText()
                         } }
-                    }, enabled = !s.busy && manifest.text.isNotBlank()) { Text("Add to library") }
+                    }, enabled = !s.busy && manifest.text.isNotBlank()) { Text("Add to library", color = LocalContentColor.current) }
                 }
             }
             items(s.settings.addons) { url ->
@@ -164,12 +229,13 @@ fun Preferences(s: Session) {
                     TextButton({ scope.launch { s.task("Could not save changes.") { s.remove(url) } } }) { Text("Remove") }
                 }
             }
+            item { Integrations(s) }
             item {
                 Text("Card size", style = AppTypography.titleLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (mode in CardScaleMode.entries.reversed()) {
                         FilterChip(mode.id == s.settings.scale, {
-                            scope.launch { s.task("Could not save card size.") { s.save(s.settings.copy(scale = mode.id)) } }
+                            scope.launch { s.task("Could not save card size.") { s.update { it.copy(scale = mode.id) } } }
                         }, { Text(mode.id.replaceFirstChar { it.uppercase() }) })
                     }
                 }
@@ -180,7 +246,7 @@ fun Preferences(s: Session) {
                     for (limit in listOf(250, 500, 1024, 2048)) {
                         FilterChip(limit == s.settings.maxMb, {
                             scope.launch { s.task("Could not update cache size.") {
-                                s.save(s.settings.copy(maxMb = limit))
+                                s.update { it.copy(maxMb = limit) }
                                 withContext(Dispatchers.IO) { s.cache.maintain(limit, s.settings.days) }
                                 refresh()
                             } }
@@ -190,7 +256,7 @@ fun Preferences(s: Session) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (days in listOf(3, 7, 14, 30)) {
                         FilterChip(days == s.settings.days, {
-                            scope.launch { s.task("Could not save retention.") { s.save(s.settings.copy(days = days)) } }
+                            scope.launch { s.task("Could not save retention.") { s.update { it.copy(days = days) } } }
                         }, { Text("$days days") })
                     }
                 }

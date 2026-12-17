@@ -1,7 +1,6 @@
 package com.euthopiar.core.sync.simkl
 
-import com.euthopiar.core.BuildConfig
-import com.euthopiar.core.network.DohDns
+import com.euthopiar.core.network.ClientPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -14,7 +13,7 @@ import java.io.IOException
 
 class SimklClient(
     private val clientId: String = DEFAULT_CLIENT_ID,
-    private val httpClient: OkHttpClient = DohDns.createOkHttpClient()
+    private val httpClient: OkHttpClient = ClientPlatform.http()
 ) {
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -281,7 +280,7 @@ class SimklClient(
         const val BASE_URL = "https://api.simkl.com"
         const val OAUTH_AUTHORIZE_URL = "https://simkl.com/oauth2/authorize"
         const val REDIRECT_URI = "Euthopiar://auth/simkl"
-        val DEFAULT_CLIENT_ID: String = BuildConfig.SIMKL_CLIENT_ID
+        val DEFAULT_CLIENT_ID: String = ClientPlatform.SIMKL_CLIENT_ID
 
         @Volatile
         private var instance: SimklClient? = null

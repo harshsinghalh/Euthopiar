@@ -18,7 +18,11 @@ data class Settings(
     val addons: List<String> = emptyList(),
     val scale: String = "balanced",
     val maxMb: Int = 500,
-    val days: Int = 7
+    val days: Int = 7,
+    val trakt: com.euthopiar.core.sync.trakt.TraktTokenResponse? = null,
+    val simkl: com.euthopiar.core.sync.simkl.SimklTokenResponse? = null,
+    val redirect: String? = null,
+    val debrid: Map<com.euthopiar.core.debrid.DebridProviderType, String> = emptyMap()
 )
 
 data class Shelf(val name: String, val items: List<MediaItem>)

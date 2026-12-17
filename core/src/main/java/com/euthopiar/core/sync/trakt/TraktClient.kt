@@ -1,7 +1,6 @@
 package com.euthopiar.core.sync.trakt
 
-import com.euthopiar.core.BuildConfig
-import com.euthopiar.core.network.DohDns
+import com.euthopiar.core.network.ClientPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -24,7 +23,7 @@ import java.net.URLEncoder
 class TraktClient(
     private val clientId: String = DEFAULT_CLIENT_ID,
     private val clientSecret: String = DEFAULT_CLIENT_SECRET,
-    private val httpClient: OkHttpClient = DohDns.createOkHttpClient()
+    private val httpClient: OkHttpClient = ClientPlatform.http()
 ) {
 
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
@@ -577,9 +576,7 @@ class TraktClient(
                     }
                 }
 
-                if (token != null) {
-                    return@withContext Result.success(token!!)
-                }
+                token?.let { return@withContext Result.success(it) }
                 lastError = callFailed
                 if (lastError?.contains("redirect_uri") != true) {
                     break
@@ -639,8 +636,8 @@ class TraktClient(
         const val OAUTH_AUTHORIZE_URL = "https://trakt.tv/oauth/authorize"
         const val REDIRECT_URI = "https://thearcreactorguy.github.io/Euthopiar/auth/trakt/"
         // Public open-source Trakt app client credentials
-        val DEFAULT_CLIENT_ID: String = BuildConfig.TRAKT_CLIENT_ID
-        val DEFAULT_CLIENT_SECRET: String = BuildConfig.TRAKT_CLIENT_SECRET
+        val DEFAULT_CLIENT_ID: String = ClientPlatform.TRAKT_CLIENT_ID
+        val DEFAULT_CLIENT_SECRET: String = ClientPlatform.TRAKT_CLIENT_SECRET
 
         @Volatile
         private var instance: TraktClient? = null

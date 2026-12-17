@@ -72,3 +72,4 @@ desktop/**/build/
 desktop/EuthopiarData/
 !/docs/
 !/scripts/
+/packaging/linux/flatpak-input/

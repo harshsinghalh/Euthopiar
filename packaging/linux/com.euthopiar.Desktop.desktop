@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Euthopiar
+Comment=Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user.
+Exec=euthopiar
+Icon=com.euthopiar.Desktop
+StartupWMClass=com-euthopiar-desktop-MainKt
+Terminal=false
+Categories=AudioVideo;Video;Player;

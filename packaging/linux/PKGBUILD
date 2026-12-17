@@ -1,0 +1,23 @@
+# Local binary package. Place the audited tarball and SHA256SUMS.txt beside this file.
+pkgname=euthopiar-desktop-bin
+pkgver=1.9.2
+pkgrel=1
+pkgdesc='Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user.'
+arch=('x86_64' 'aarch64')
+url='https://github.com/TheARCreactorGUY/Euthopiar'
+license=('LicenseRef-Euthopiar')
+depends=('mpv' 'fontconfig' 'gtk3' 'libsecret' 'libglvnd' 'alsa-lib' 'wayland' 'libx11' 'libxext' 'libxi' 'libxrender' 'libxtst' 'libpipewire')
+options=('!strip')
+_cpu=amd64
+if [[ "$CARCH" == aarch64 ]]; then _cpu=arm64; fi
+_archive=euthopiar_${pkgver}~desktop.dev1_${_cpu}.tar.zst
+source=("$_archive" 'com.euthopiar.Desktop.desktop')
+sha256sums=("$(awk -v f="$_archive" '$2 == f {print $1}' SHA256SUMS.txt)" "$(sha256sum com.euthopiar.Desktop.desktop | cut -d' ' -f1)")
+package() {
+    install -d "$pkgdir/opt" "$pkgdir/usr/bin"
+    cp -a Euthopiar "$pkgdir/opt/"
+    rmdir "$pkgdir/opt/Euthopiar/bin/EuthopiarData"
+    ln -s /opt/Euthopiar/bin/Euthopiar "$pkgdir/usr/bin/euthopiar"
+    install -Dm644 com.euthopiar.Desktop.desktop "$pkgdir/usr/share/applications/com.euthopiar.Desktop.desktop"
+    install -Dm644 Euthopiar/lib/Euthopiar.png "$pkgdir/usr/share/icons/hicolor/1024x1024/apps/com.euthopiar.Desktop.png"
+}

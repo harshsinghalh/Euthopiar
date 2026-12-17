@@ -28,13 +28,17 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
             val start = s.catalog.resume(selection)
             withContext(Dispatchers.IO) {
                 val source = selection.source
-                Mpv(s.platform, handle).use { engine ->
+                s.platform.mediaEngine(handle).use { engine ->
                     engine.play(PlaybackRequest(requireNotNull(source.playableDirectUrl), source.headers, start,
                         source.externalSubtitles.firstOrNull()?.url))
                     var tick = 0
                     while (isActive && !s.stopping) {
                         s.commands.tryReceive().getOrNull()?.let(engine::control)
                         val state = engine.poll()
+                        if (!state.finished && state.durationMs > 0 &&
+                            (current?.durationMs == 0L || current?.paused != state.paused)) {
+                            s.trackers.send(selection, state, if (state.paused) "pause" else "start")
+                        }
                         current = state
                         if (state.finished) break
                         if (++tick % 50 == 0) s.catalog.record(selection, state)
@@ -55,7 +59,10 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
         } finally {
             try {
                 withContext(NonCancellable + Dispatchers.IO) {
-                    current?.let { s.catalog.record(selection, it) }
+                    current?.let {
+                        s.catalog.record(selection, it)
+                        s.trackers.send(selection, it, "stop")
+                    }
                     s.cache.clear(CacheCategory.P2P_TORRENT)
                 }
             } catch (failure: Exception) {

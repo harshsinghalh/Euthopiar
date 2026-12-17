@@ -49,7 +49,7 @@ fun Browser(s: Session) {
                     contentColor = if (active) Background else TextSecondary
                 )) {
                     if (page == Page.Search) Icon(LucideIcons.Search, null, Modifier.size(17.dp))
-                    Text(page.name, Modifier.padding(horizontal = 6.dp))
+                    Text(page.name, Modifier.padding(horizontal = 6.dp), color = LocalContentColor.current)
                 }
             }
         }
@@ -209,7 +209,7 @@ fun Hero(s: Session, item: MediaItem, detail: MediaDetail? = null) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (s.selected == null) Button({ s.selected = item }) {
                     Icon(LucideIcons.Info, null)
-                    Text("Details", Modifier.padding(horizontal = 18.dp))
+                    Text("Details", Modifier.padding(horizontal = 18.dp), color = LocalContentColor.current)
                 }
                 OutlinedButton({
                     scope.launch { s.task("Could not change the watchlist.") { s.catalog.toggle(item) } }

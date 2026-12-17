@@ -13,6 +13,11 @@ enum class Platform(val decoders: List<String>, val mpv: String) {
     Linux(listOf("vaapi", "nvdec", "vulkan", "vdpau", "no"), "libmpv.so.2"),
     Windows(listOf("d3d11va", "d3d11va-copy", "dxva2-copy", "no"), "libmpv-2");
 
+    fun mediaEngine(windowId: Long): MediaEngine = when (this) {
+        Linux -> PlaybackWorker(windowId)
+        Windows -> Mpv(this, windowId)
+    }
+
     fun configure() {
         if (this == Windows) {
             System.setProperty("skiko.rendering.windows.direct3DSynchronousLiveResize", "true")

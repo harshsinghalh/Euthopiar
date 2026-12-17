@@ -1,7 +1,6 @@
 package com.euthopiar.core.sync.supabase
 
-import com.euthopiar.core.BuildConfig
-import com.euthopiar.core.network.DohDns
+import com.euthopiar.core.network.ClientPlatform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -17,9 +16,9 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 class SupabaseAuthClient(
-    private val supabaseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/'),
-    private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY,
-    private val httpClient: OkHttpClient = DohDns.createOkHttpClient()
+    private val supabaseUrl: String = ClientPlatform.SUPABASE_URL.trimEnd('/'),
+    private val anonKey: String = ClientPlatform.SUPABASE_ANON_KEY,
+    private val httpClient: OkHttpClient = ClientPlatform.http()
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
