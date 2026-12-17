@@ -11,11 +11,13 @@ options=('!strip')
 _cpu=amd64
 if [[ "$CARCH" == aarch64 ]]; then _cpu=arm64; fi
 _archive=euthopiar_${pkgver}~desktop.dev1_${_cpu}.tar.zst
+if [[ ! -f "$_archive" && -f "${_archive/\~/-}" ]]; then _archive="${_archive/\~/-}"; fi
 source=("$_archive" 'com.euthopiar.Desktop.desktop' 'com.euthopiar.Desktop.metainfo.xml')
 sha256sums=("$(awk -v f="$_archive" '$2 == f {print $1}' SHA256SUMS.txt)" "$(sha256sum com.euthopiar.Desktop.desktop | cut -d' ' -f1)" "$(sha256sum com.euthopiar.Desktop.metainfo.xml | cut -d' ' -f1)")
 package() {
     install -d "$pkgdir/opt" "$pkgdir/usr/bin"
     cp -a Euthopiar "$pkgdir/opt/"
+    chmod -R a+rX "$pkgdir/opt/Euthopiar"
     rmdir "$pkgdir/opt/Euthopiar/bin/EuthopiarData"
     ln -s /opt/Euthopiar/bin/Euthopiar "$pkgdir/usr/bin/euthopiar"
     install -Dm644 com.euthopiar.Desktop.desktop "$pkgdir/usr/share/applications/com.euthopiar.Desktop.desktop"

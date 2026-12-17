@@ -4,7 +4,7 @@ Release: 0.1.desktop.dev%{?dist}
 Summary: Euthopiar desktop development build
 License: LicenseRef-Euthopiar
 URL: https://github.com/TheARCreactorGUY/Euthopiar
-Requires: mpv-libs, gtk3, fontconfig, libsecret, libX11, libXext, libXi, libXrender, libXtst, alsa-lib, mesa-libGL, wayland-libs, pipewire-libs
+Requires: mpv-libs, gtk3, fontconfig, libsecret, libX11, libXext, libXi, libXrender, libXtst, alsa-lib, mesa-libGL, libwayland-client.so.0()(64bit), pipewire-libs
 ExclusiveArch: x86_64 aarch64
 %global debug_package %{nil}
 

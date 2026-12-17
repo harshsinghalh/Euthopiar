@@ -35,10 +35,12 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.m2/repository/org/robolectric
-          key: android-robolectric-${{ hashFiles('app/build.gradle.kts', 'gradle/libs.versions.toml') }}
+          key: android-robolectric-${{ hashFiles('scripts/robolectric.sha256') }}
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools platforms;android-36 build-tools;34.0.0'
+      - name: Fetch and verify Robolectric SDKs
+        run: scripts/setup-robolectric.sh
       - name: Run core URL contract tests using a non-secret client ID
         run: |
           test ! -e local.properties
@@ -88,6 +90,9 @@ jobs:
           appimage=$(realpath desktop/build/packages/*/*.AppImage)
           (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract)
           EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/squashfs-root/AppRun" --offline
+      - name: Test the RPM against the Fedora repository
+        if: matrix.os == 'ubuntu-24.04'
+        run: scripts/check-linux-package.sh fedora
       - name: Verify temporary Windows media dependencies
         if: runner.os == 'Windows'
         run: python tests/stress/windows_runtime.py
