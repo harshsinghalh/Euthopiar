@@ -1,0 +1,12 @@
+The AndroidX bundled driver includes SQLite. The supplemental Windows ARM64
+build uses SQLite 3.50.1, source ID
+2025-06-06 14:52:32 b77dc5e0f596d2140d9ac682b2893ff65d3a4140aa86067a3efebe29dc914c95.
+The amalgamation is in the public domain. See https://sqlite.org/copyright.html.
+
+The AndroidX JNI bindings are from the Android Open Source Project,
+frameworks/support 1cd61b170ef4911c9d2db8d9f9304f0477048cd3,
+sqlite/sqlite-bundled/src/jvmAndAndroidMain/jni/sqlite_bindings.cpp.
+See AndroidX-Apache-2.0.txt. Source checksums and build options are maintained
+in native/sqlite and scripts/build-sqlite.py.
+The build replaces JNI registration string literals with writable static arrays
+to match the JDK 21 and 25 JNINativeMethod fields.

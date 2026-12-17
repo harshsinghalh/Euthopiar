@@ -34,7 +34,20 @@ dependencies {
     implementation(libs.desktop.bc)
     testImplementation(kotlin("test-junit"))
 }
+val needsWindowsArmSqlite = System.getProperty("os.name").startsWith("Windows") &&
+    System.getProperty("os.arch").lowercase() in setOf("aarch64", "arm64")
+val sqliteResources = layout.buildDirectory.dir("native-sqlite/resources")
+if (needsWindowsArmSqlite) {
+    val buildWindowsSqlite by tasks.registering(Exec::class) {
+        inputs.files("../scripts/build-sqlite.py", "../native/sqlite/CMakeLists.txt")
+        outputs.file(sqliteResources.map { it.file("natives/windows_arm64/sqliteJni.dll") })
+        commandLine("python", "../scripts/build-sqlite.py")
+    }
+    sourceSets.main { resources.srcDir(sqliteResources) }
+    tasks.processResources { dependsOn(buildWindowsSqlite) }
+}
 sourceSets.main {
+    resources.srcDir("../LICENSES")
     resources.srcDir("../app/src/main/res/font")
 }
 sourceSets.test { resources.srcDir("../app/schemas") }
@@ -69,6 +82,14 @@ compose.desktop {
 }
 
 tasks.test {
+    providers.environmentVariable("EUTHOPIAR_MPV_TEST_DIR").orNull?.let {
+        inputs.file(file(it).resolve("libmpv-2.dll"))
+        systemProperty("jna.library.path", it)
+    }
+    providers.gradleProperty("sqliteTestDir").orNull?.let {
+        inputs.dir(it)
+        systemProperty("androidx.sqlite.driver.bundled.path", it)
+    }
     inputs.property("testVideo", providers.environmentVariable("EUTHOPIAR_TEST_VIDEO").orElse(""))
     testLogging { events("failed", "skipped", "passed") }
 }

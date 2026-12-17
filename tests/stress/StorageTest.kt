@@ -16,6 +16,26 @@ class StorageTest {
     private val work = Files.createTempDirectory("Euthopiar 開発 ")
     @AfterTest fun clean() { assertTrue(work.toFile().deleteRecursively()) }
 
+    @Test fun bundledSQLiteAbi() {
+        BundledSQLiteDriver().open(":memory:").use { connection ->
+            connection.prepare("SELECT sqlite_source_id(), sqlite_compileoption_used('THREADSAFE=2')").use {
+                assertTrue(it.step())
+                assertTrue(it.getText(0).endsWith("b77dc5e0f596d2140d9ac682b2893ff65d3a4140aa86067a3efebe29dc914c95"))
+                assertEquals(1, it.getLong(1).toInt())
+            }
+            connection.execSQL("CREATE VIRTUAL TABLE films USING fts5(title)")
+            connection.prepare("INSERT INTO films VALUES (?)").use { statement ->
+                statement.bindText(1, "Été · 東京 · हिन्दी · فيلم")
+                assertFalse(statement.step())
+            }
+            connection.prepare("SELECT title FROM films WHERE films MATCH '東京'").use {
+                assertTrue(it.step())
+                assertEquals("Été · 東京 · हिन्दी · فيلم", it.getText(0))
+            }
+            assertFails { connection.execSQL("INSERT INTO missing_table VALUES (1)") }
+        }
+    }
+
     @Test fun openMobileSchemas() = runBlocking {
         for (version in 7..8) {
             val path = work.resolve("from-$version.db")
@@ -55,6 +75,21 @@ class StorageTest {
             } finally {
                 reopened.close()
             }
+        }
+    }
+
+    @Test fun protectedSettingsInLongUnicodePath() {
+        var path = work
+        repeat(10) { path = path.resolve("Spiele und Videos 東京 2026") }
+        val paths = AppPaths.resolve(Platform.current(), true, path).prepare()
+        assertTrue(paths.config.toString().length > 260)
+        paths.acquire().use { assertTrue(it.isOpen) }
+        if (Platform.current() == Platform.Windows) {
+            val value = "temporary DPAPI test · مرحبا"
+            requireNotNull(systemVault(Platform.Windows, paths.config)).save(value)
+            assertEquals(value, requireNotNull(systemVault(Platform.Windows, paths.config)).get())
+            assertFalse(Files.readAllBytes(paths.config.resolve("preferences.dpapi")).decodeToString().contains(value))
+            if (System.getenv("RUNNER_ARCH") == "ARM64") assertEquals("aarch64", System.getProperty("os.arch"))
         }
     }
 

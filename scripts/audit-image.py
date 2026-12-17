@@ -5,6 +5,7 @@ import hashlib
 import os
 import platform
 import re
+import struct
 import subprocess
 import tempfile
 import zipfile
@@ -24,6 +25,13 @@ def audit(path, linux, env):
         if missing:
             raise ValueError(f"{path} requires {missing}")
     else:
+        with path.open("rb") as binary:
+            binary.seek(60)
+            binary.seek(struct.unpack("<I", binary.read(4))[0])
+            signature, machine = struct.unpack("<4sH", binary.read(6))
+            expected = 0xAA64 if platform.machine().lower() in ("arm64", "aarch64") else 0x8664
+            if signature != b"PE\0\0" or machine != expected:
+                raise ValueError(f"Wrong CPU for {path} ({machine:#x})")
         deps = output("dumpbin", "/dependents", path)
         if re.search(r"(?:VCRUNTIME\d+|MSVCP\d+|UCRTBASE)D\.DLL|[A-Z]:\\Users\\", deps, re.I):
             raise ValueError(f"Debug dependency in {path}")
@@ -42,6 +50,17 @@ def prepare(root):
         runtime = root / "lib/runtime/lib"
         env["LD_LIBRARY_PATH"] = os.pathsep.join([str(runtime), str(runtime / "server"), env.get("LD_LIBRARY_PATH", "")])
     found = set()
+    supplemental = None
+    if sqlite == "windows_arm64":
+        candidates = []
+        for archive in root.rglob("EuthopiarDesktop*.jar"):
+            with zipfile.ZipFile(archive) as application:
+                name = "natives/windows_arm64/sqliteJni.dll"
+                if name in application.namelist():
+                    candidates.append(application.read(name))
+        if len(candidates) != 1:
+            raise ValueError("Missing or duplicate application SQLite ARM64 library")
+        supplemental = candidates[0]
     for jar in root.rglob("*.jar"):
         if not jar.name.startswith(("jna-5.", "sqlite-bundled-jvm-")):
             continue
@@ -52,12 +71,16 @@ def prepare(root):
             native = [n for n in names if n.endswith((".so",".dll",".a",".dylib",".jnilib"))]
             target = jna if jar.name.startswith("jna-") else sqlite
             keep = [n for n in native if f"/{target}/" in n]
-            if len(keep) != 1:
+            if target == sqlite and supplemental is not None and not keep:
+                filename, data = "sqliteJni.dll", supplemental
+            elif len(keep) == 1 and not (target == sqlite and supplemental is not None):
+                filename, data = Path(keep[0]).name, source.read(keep[0])
+            else:
                 raise ValueError(f"{jar.name} has no unique {target} binary")
             found.add(target)
             with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
-                binary = Path(tmp, Path(keep[0]).name)
-                binary.write_bytes(source.read(keep[0]))
+                binary = Path(tmp, filename)
+                binary.write_bytes(data)
                 audit(binary, linux, env)
             reduced = jar.with_suffix(".staged")
             with zipfile.ZipFile(reduced,"w") as dest:

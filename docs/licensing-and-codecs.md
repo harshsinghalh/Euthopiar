@@ -112,3 +112,35 @@ On Windows verify a reproducible mpv build with -Dgpl=false, the effective FFmpe
 ## Release evidence still required
 
 Collect copyright notices, exact licence texts and any required corresponding-source offers for JBR, Kotlin, Compose, Skiko, JNA, Room, bundled SQLite, Bouncy Castle, OkHttp, application assets and all bundled native components under LICENSES/ in the distribution. Retain build recipes and sources for every copyleft binary. Verify the package contents match the bill of materials. The current branch is for development and testing.
+
+## Windows native test inventory
+
+The hosted CI job downloads a dependency into RUNNER_TEMP solely to test the Windows adapter. Its contents are excluded from the application image and from the uploaded reports. The [upstream build](https://github.com/zhongfly/mpv-winbuild/actions/runs/50047937984) produced the [2026-12-17 artifacts](https://github.com/zhongfly/mpv-winbuild/releases/tag/2026-12-17-af46702b05) from mpv af46702b0501c33c3affee36bd0b2ea871528b83. Both DLLs report -Dgpl=false. The corresponding FFmpeg executable built by each job has --enable-version3 and includes libdav1d. Do not label the combined runtime LGPL-2.1. The companion executable is evidence of its own configuration. Static linkage and link-time optimization prevent a complete independent verification of the embedded FFmpeg objects from DLL strings. Before distribution verify the build graph, source and relinking obligations, dependencies and patent policy for the actual release runtime.
+
+### x86_64
+
+* `mpv-dev-lgpl-x86_64-20261217-git-af46702b05.7z` SHA-256 `8731bbbfa08b2359b45eb53579ac22e37c1637cbf1bcdafd10f423db8ff1f61c`
+* `libmpv-2.dll` SHA-256 `47e91ba3beb236414e1567e6c87d4f99b664ec1de9823f837fbdf90e197df0dc`
+* `ffmpeg-lgpl-x86_64-git-56e11dfd4.7z` SHA-256 `b654e41574d46b1504033ecf364d6c2f508764c7e8b2a91075de2e5ac1d9678b`
+* `ffmpeg.exe` SHA-256 `f9a2f69570df6ab5b58d8a8f1590b6141edaf4873b69708c4fe080b68e561074`
+
+The following lines are the extracted mpv and companion FFmpeg build flags.
+
+```
+-Dprefix=/__w/mpv-winbuild/mpv-winbuild/mpv-winbuild-cmake/build64/install/x86_64-w64-mingw32 -Dlibdir=/__w/mpv-winbuild/mpv-winbuild/mpv-winbuild-cmake/build64/install/x86_64-w64-mingw32/lib -Ddefault_library=shared -Dprefer_static=true -Dgpl=false -Ddebug=true -Db_ndebug=true -Doptimization=3 -Db_lto=true -Db_lto_mode=thin -Dcplayer=false -Dlibmpv=true -Dpdf-build=disabled -Dlua=enabled -Djavascript=enabled -Dsdl2-gamepad=enabled -Dlibarchive=enabled -Dlibbluray=enabled -Ddvdnav=disabled -Duchardet=enabled -Drubberband=disabled -Dlcms2=enabled -Dopenal=disabled -Dspirv-cross=enabled -Dvulkan=enabled -Dvapoursynth=enabled -Dsubrandr=enabled -Dsixel=enabled -Dgl=enabled -Degl-angle=enabled -Dlibcurl=enabled -Dc_args=-Wno-error=int-conversion --cross-file=/__w/mpv-winbuild/mpv-winbuild/mpv-winbuild-cmake/build64/meson_cross.txt
+--cross-prefix=x86_64-w64-mingw32- --prefix=/__w/mpv-winbuild/mpv-winbuild/mpv-winbuild-cmake/build64/install/x86_64-w64-mingw32 --arch=x86_64 --target-os=mingw32 --pkg-config-flags=--static --enable-cross-compile --enable-runtime-cpudetect --enable-version3 --enable-vapoursynth --enable-libass --enable-libbluray --enable-libfreetype --enable-libfribidi --enable-libfontconfig --enable-libharfbuzz --enable-libmodplug --enable-libopenmpt --enable-libmp3lame --enable-lcms2 --enable-libopus --enable-libsoxr --enable-libspeex --enable-libvorbis --enable-libbs2b --enable-libvpx --enable-libwebp --enable-libaom --enable-libsvtav1 --enable-libdav1d --enable-libuavs3d --enable-libzimg --enable-openssl --enable-libxml2 --enable-libmysofa --enable-libvpl --enable-libjxl --enable-libplacebo --enable-libaribcaption --enable-cuda-llvm --enable-cuvid --enable-nvdec --enable-nvenc --enable-amf --enable-openal --disable-doc --disable-ffplay --disable-ffprobe --enable-vaapi --disable-vdpau --disable-videotoolbox --disable-decoder=libaom_av1 --enable-lto=thin --extra-cflags='-Wno-error=int-conversion' --extra-libs=-lc++
+```
+
+### aarch64
+
+* `mpv-dev-lgpl-aarch64-20261217-git-af46702b05.7z` SHA-256 `8d4c5872a61096f6164fde061c9b34f0832b054bda74647d89991a53dadd5cf4`
+* `libmpv-2.dll` SHA-256 `201593cdfd0934d81e6e31269990fd3233c75c640f9a28319e6b690ee2a70b59`
+* `ffmpeg-lgpl-aarch64-git-56e11dfd4.7z` SHA-256 `f185979353f4b0441ae714662aac6c033b64d5004fe90b9dd566462f7814b521`
+* `ffmpeg.exe` SHA-256 `50734889d3b4fbf53324ab2d28bd31285403cd1245f7cce71c669e0a53ebf690`
+
+The following lines are the extracted mpv and companion FFmpeg build flags.
+
+```
+-Dprefix=/__w/mpv-winbuild/mpv-winbuild/mpv-winbuild-cmake/buildaarch64/install/aarch64-w64-mingw32 -Dlibdir=/__w/mpv-winbuild/mpv-winbuild/mpv-winbuild-cmake/buildaarch64/install/aarch64-w64-mingw32/lib -Ddefault_library=shared -Dprefer_static=true -Dgpl=false -Ddebug=true -Db_ndebug=true -Doptimization=3 -Db_lto=true -Db_lto_mode=thin -Dcplayer=false -Dlibmpv=true -Dpdf-build=disabled -Dlua=enabled -Djavascript=enabled -Dsdl2-gamepad=enabled -Dlibarchive=enabled -Dlibbluray=enabled -Ddvdnav=disabled -Duchardet=enabled -Drubberband=disabled -Dlcms2=enabled -Dopenal=disabled -Dspirv-cross=enabled -Dvulkan=enabled -Dvapoursynth=enabled -Dsubrandr=enabled -Dsixel=enabled -Dgl=disabled -Degl-angle=disabled -Dlibcurl=enabled -Dc_args=-Wno-error=int-conversion --cross-file=/__w/mpv-winbuild/mpv-winbuild/mpv-winbuild-cmake/buildaarch64/meson_cross.txt
+--cross-prefix=aarch64-w64-mingw32- --prefix=/__w/mpv-winbuild/mpv-winbuild/mpv-winbuild-cmake/buildaarch64/install/aarch64-w64-mingw32 --arch=aarch64 --target-os=mingw32 --pkg-config-flags=--static --enable-cross-compile --enable-runtime-cpudetect --enable-version3 --enable-vapoursynth --enable-libass --enable-libbluray --enable-libfreetype --enable-libfribidi --enable-libfontconfig --enable-libharfbuzz --enable-libmodplug --enable-libopenmpt --enable-libmp3lame --enable-lcms2 --enable-libopus --enable-libsoxr --enable-libspeex --enable-libvorbis --enable-libbs2b --enable-libvpx --enable-libwebp --enable-libaom --enable-libsvtav1 --enable-libdav1d --enable-libzimg --enable-openssl --enable-libxml2 --enable-libmysofa --enable-libvpl --enable-libjxl --enable-libplacebo --enable-libaribcaption --enable-cuda-llvm --enable-cuvid --enable-nvdec --enable-nvenc --enable-amf --enable-openal --disable-doc --disable-ffplay --disable-ffprobe --enable-vaapi --disable-vdpau --disable-videotoolbox --disable-decoder=libaom_av1 --enable-lto=thin --extra-cflags='-Wno-error=int-conversion' --extra-libs=-lc++
+```
