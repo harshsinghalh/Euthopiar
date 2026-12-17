@@ -64,10 +64,11 @@ fun Browser(s: Session) {
         }
         val item = s.selected
         when {
+            !s.unlocked && started -> Preferences(s)
+            !s.unlocked -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             item != null -> Details(s, item)
             s.page == Page.Settings -> Preferences(s)
             s.page == Page.Library -> Library(s)
-            !started -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             s.addons.isEmpty() -> Preferences(s)
             else -> Discover(s)
         }
@@ -153,6 +154,7 @@ private fun ContinueWatching(s: Session) {
 private fun Library(s: Session) {
     val source = remember { s.catalog.db.watchlistDao().observeWatchlist() }
     val saved by source.collectAsState(emptyList())
+    val lists by s.playlists.rows.collectAsState()
     LazyColumn(Modifier.fillMaxSize()) {
         item { ContinueWatching(s) }
         if (s.settings.downloads.isNotEmpty()) {
@@ -163,6 +165,10 @@ private fun Library(s: Session) {
             if (saved.isEmpty()) Text("Your watchlist is empty.", Modifier.padding(32.dp), style = AppTypography.titleLarge)
             else ShelfRow(s, Shelf("Watchlist", saved.map { it.asItem() }))
         }
+        item { PlaylistHeader(s) }
+        items(lists.filterNot { it.isDeleted }.sortedWith(
+            compareByDescending<com.euthopiar.data.repository.Playlist> { it.lastPlayedAt }.thenByDescending { it.createdAt }
+        ), key = { "playlist-" + it.id }) { PlaylistRow(s, it) }
     }
 }
 
@@ -222,13 +228,14 @@ fun Hero(s: Session, item: MediaItem, detail: MediaDetail? = null) {
                     Icon(if (saved) LucideIcons.Check else LucideIcons.Plus, null)
                     Text(if (saved) "Saved" else "Watchlist", Modifier.padding(start = 8.dp))
                 }
+                PlaylistMenu(s, item.playlistEntry())
             }
         }
     }
 }
 
 @Composable
-private fun Artwork(s: Session, url: String?, modifier: Modifier) {
+internal fun Artwork(s: Session, url: String?, modifier: Modifier) {
     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, url) {
         value = null
         if (url == null) return@produceState

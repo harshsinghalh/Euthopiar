@@ -1234,3 +1234,9 @@ After extracting the service client adapters, a repeat of the Android suite expo
 ## Android Wi-Fi preference test
 
 The next Android run passed the locale tests but failed DownloadBatch1IntegrityTest.testDisablingWifiOnlyResumesWaitingDownloads. Its fixed 300 ms delay raced the Dispatchers.IO preference collector under parallel Android, R8 and desktop builds. The test now waits up to five seconds for the matching download's StateFlow update, requires exactly one matching item and retains the original assertion on its failure reason. A vanished item used to satisfy the nullable inequality. No production networking or download code changed.
+
+## Playlist and sequential stream follow-up
+
+Extracted the two serializable Android data classes in file 31 without altering fields, defaults, package, episode keys or annotations. Android still uses PlaylistRepository and its existing JSON file. The desktop core-sync target includes the same PlaylistModels.kt. Playlists.kt supplies local encrypted storage and serialized writes. Desktop has no playlist upload until the remote transaction contract is established.
+
+The Android SequentialStreamManagerTest created real sessions against cdn.example.com. Construction starts network I/O immediately. The EOF test set a flag while DNS resolution could set streamError, which readAt correctly checks first. This caused UnknownHostException on the hosted runner (job 154653977632). Three session tests now use a real ephemeral loopback HTTP server. The EOF test waits for the downloader to consume an empty chunked response and verifies the unknown content length and immediate -1 result. No Android sequential playback implementation changed.

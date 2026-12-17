@@ -37,7 +37,13 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
     var addons by mutableStateOf<List<ManagedAddon>>(emptyList())
         private set
     var page by mutableStateOf(Page.Home)
-    var selected by mutableStateOf<MediaItem?>(null)
+    private var selection by mutableStateOf<MediaItem?>(null)
+    var selected: MediaItem?
+        get() = selection
+        set(value) {
+            if (value == null || value.id != requestedEpisode?.mediaId) requestedEpisode = null
+            selection = value
+        }
     var playing by mutableStateOf<Selection?>(null)
     var warning by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
@@ -46,6 +52,14 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
     var needsPassword by mutableStateOf(false)
         private set
     val playerLocator = platform.playerLocator()
+    var requestedEpisode: com.euthopiar.data.repository.PlaylistItem? = null
+    val playlists = Playlists(paths.data.resolve("user_playlists.enc")) { create ->
+        if (settings.playlistKey == null && create) {
+            val newKey = java.util.Base64.getEncoder().encodeToString(nonce(32))
+            update { it.copy(playlistKey = it.playlistKey ?: newKey) }
+        }
+        settings.playlistKey
+    }
     val trackers = Trackers(this)
     val downloads = Downloads(this)
     val debrid = com.euthopiar.core.debrid.DebridManager()
@@ -67,7 +81,7 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
         } catch (failure: CancellationException) {
             throw failure
         } catch (failure: Exception) {
-            System.err.println("event=session_failure cause=${failure.javaClass.simpleName}")
+            System.err.println("event=session_failure cause=${failure.javaClass.simpleName} site=${failure.stackTrace.firstOrNull { it.className.startsWith("com.euthopiar.") }}")
             warning = message
         } finally {
             busy = false
@@ -93,12 +107,22 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
             throw failure
         }
         vault = store
-        unlocked = true
-        needsPassword = false
         withContext(Dispatchers.IO) { cache.maintain(settings.maxMb, settings.days) }
+        try {
+            playlists.load()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            System.err.println("event=playlists_unavailable cause=${failure.javaClass.simpleName}")
+            warning = "Your playlist file could not be opened. It will be preserved until you restore the file or its key."
+        }
         downloads.restore()
         addons = catalog.restore(settings.addons)
         if (addons.size != settings.addons.size) warning = "Some addons could not be reached. Their settings are preserved."
+        // Changing this value disposes the setup coroutine's composition. Do it only
+        // after the last suspending restore operation has completed.
+        needsPassword = false
+        unlocked = true
     }
 
     suspend fun update(change: (Settings) -> Settings) = settingsLock.withLock {

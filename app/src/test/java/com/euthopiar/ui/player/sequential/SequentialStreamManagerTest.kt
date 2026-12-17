@@ -16,6 +16,32 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 @UnstableApi
 class SequentialStreamManagerTest {
+    // The session starts an asynchronous request in its constructor. A synthetic
+    // isEof flag can race with DNS failure and leave streamError set instead.
+    private fun withEmptyChunkedStream(check: (SequentialStreamSession) -> Unit) {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 1)
+        server.createContext("/video.mp4") { exchange ->
+            exchange.use { it.sendResponseHeaders(200, 0) }
+        }
+        server.start()
+        try {
+            val session = SequentialStreamSession(
+                context = context,
+                url = "http://127.0.0.1:${server.address.port}/video.mp4",
+                headers = emptyMap(),
+                okHttpClient = okhttp3.OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).build()
+            )
+            try {
+                check(session)
+            } finally {
+                session.release()
+            }
+        } finally {
+            server.stop(0)
+        }
+    }
+
 
     @Test
     fun isSequentialStream_recognizesNonRangeCloudStreams() {
@@ -130,19 +156,10 @@ class SequentialStreamManagerTest {
 
     @Test
     fun sequentialStreamSession_isOffsetAvailable_returnsTrueForZeroOffsetAtStart() {
-        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        val session = SequentialStreamSession(
-            context = context,
-            url = "https://cdn.example.com/video.mp4",
-            headers = emptyMap(),
-            okHttpClient = okhttp3.OkHttpClient()
-        )
-        try {
+        withEmptyChunkedStream { session ->
             assertTrue("Byte 0 must be available at start of session", session.isOffsetAvailable(0L))
             assertTrue("Offset within forward bridge must be available", session.isOffsetAvailable(1024L))
             assertFalse("Negative offset must not be available", session.isOffsetAvailable(-1L))
-        } finally {
-            session.release()
         }
     }
 
@@ -172,24 +189,16 @@ class SequentialStreamManagerTest {
 
     @Test
     fun readAt_returnsNegativeOneImmediatelyWhenIsEofTrueWithoutContentLength() {
-        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        val session = SequentialStreamSession(
-            context = context,
-            url = "https://cdn.example.com/video.mp4",
-            headers = emptyMap(),
-            okHttpClient = okhttp3.OkHttpClient()
-        )
-        try {
-            // totalContentLength is -1L (chunked / unknown length stream)
+        withEmptyChunkedStream { session ->
+            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
+            while (!session.isEof && System.nanoTime() < deadline) Thread.sleep(10)
+            assertTrue("The chunked stream must reach EOF", session.isEof)
             assertEquals(-1L, session.totalContentLength)
-            session.isEof = true
 
             // When isEof is true, readAt must return -1 immediately without hanging
             val buf = ByteArray(64)
             val result = session.readAt(0L, buf, 0, 64)
             assertEquals(-1, result)
-        } finally {
-            session.release()
         }
     }
 
@@ -239,14 +248,7 @@ class SequentialStreamManagerTest {
 
     @Test
     fun sequentialStreamDataSource_supportsOptionalTransferListenerDirectlyAndInFactory() {
-        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        val session = SequentialStreamSession(
-            context = context,
-            url = "https://cdn.example.com/video.mp4",
-            headers = emptyMap(),
-            okHttpClient = okhttp3.OkHttpClient()
-        )
-        try {
+        withEmptyChunkedStream { session ->
             var listenerInvoked = false
             val listener = object : androidx.media3.datasource.TransferListener {
                 override fun onTransferInitializing(source: androidx.media3.datasource.DataSource, dataSpec: androidx.media3.datasource.DataSpec, isNetwork: Boolean) {
@@ -265,8 +267,6 @@ class SequentialStreamManagerTest {
             val factory = SequentialStreamDataSource.Factory(session, listener)
             val dsFromFactory = factory.createDataSource()
             assertNotNull(dsFromFactory)
-        } finally {
-            session.release()
         }
     }
 }

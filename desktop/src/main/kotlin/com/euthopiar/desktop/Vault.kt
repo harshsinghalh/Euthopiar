@@ -23,26 +23,30 @@ interface Vault {
 }
 
 private val random = SecureRandom()
-private fun nonce(size: Int) = ByteArray(size).also(random::nextBytes)
+internal fun nonce(size: Int) = ByteArray(size).also(random::nextBytes)
 
-private fun atomicSecret(path: Path, bytes: ByteArray) {
-    require(bytes.size in 1..1_048_576) { "Encrypted vault exceeds safe read limit" }
+internal fun atomicSecret(path: Path, bytes: ByteArray, limit: Int = 1_048_576) {
+    require(bytes.size in 1..limit) { "Encrypted vault exceeds safe read limit" }
     val attributes = if (path.fileSystem.supportedFileAttributeViews().contains("posix")) {
         arrayOf(PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
     } else emptyArray()
     val tmp = Files.createTempFile(path.parent, ".vault", ".tmp", *attributes)
     try {
-        Files.write(tmp, bytes)
+        java.nio.channels.FileChannel.open(tmp, java.nio.file.StandardOpenOption.WRITE).use { channel ->
+            val data = java.nio.ByteBuffer.wrap(bytes)
+            while (data.hasRemaining()) channel.write(data)
+            channel.force(true)
+        }
         Files.move(tmp, path, ATOMIC_MOVE, REPLACE_EXISTING)
     } finally {
         Files.deleteIfExists(tmp)
     }
 }
 
-private fun readSecret(path: Path): ByteArray? {
+internal fun readSecret(path: Path, limit: Int = 1_048_576): ByteArray? {
     if (Files.notExists(path, NOFOLLOW_LINKS)) return null
-    require(Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) in 1L..1_048_576L)
-    return Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(1_048_576) }
+    require(Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) in 1L..limit.toLong())
+    return Files.newInputStream(path, NOFOLLOW_LINKS).use { it.readNBytes(limit + 1).also { result -> require(result.size <= limit) } }
 }
 
 private class WindowsVault(private val path: Path) : Vault {

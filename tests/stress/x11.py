@@ -75,8 +75,24 @@ def test(binary, folder, offline):
                 time.sleep(1)
             request("/catalog/movie/")
             click(325, 463)
+            time.sleep(1)
+            click(436, 462)
+            time.sleep(.8)
+            click(435, 522)
+            time.sleep(.8)
+            click(613, 445)
+            xdo("type", "Local previews")
+            time.sleep(.8)
+            click(766, 523)
+            playlists = folder/"data/euthopiar/user_playlists.enc"
+            wait_for(playlists.exists, "save playlist after vault unlock", 15)
+            assert playlists.stat().st_mode & 0o777 == 0o600
+            assert b"Local previews" not in playlists.read_bytes()
+            print("PASS encrypted playlist creation", flush=True)
+            time.sleep(1)
             click(166, 461)
             request("/stream/movie/")
+            time.sleep(1)
             if offline:
                 click(1170, 620)
                 downloads = folder/"data/euthopiar/downloads"

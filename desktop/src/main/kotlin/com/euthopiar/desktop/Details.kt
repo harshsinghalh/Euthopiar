@@ -45,7 +45,10 @@ fun Details(s: Session, item: MediaItem) {
         try {
             val result = s.catalog.detail(s.addons, item)
             detail = result
-            episode = result?.episodes?.firstOrNull()
+            val requested = s.requestedEpisode?.takeIf { it.mediaId == item.id }
+            episode = if (requested != null) result?.episodes?.firstOrNull { requested.matches(it) }
+                else result?.episodes?.firstOrNull()
+            if (requested != null && episode == null) s.warning = "This episode is no longer available from your addons."
             season = episode?.seasonNumber ?: 1
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -54,7 +57,7 @@ fun Details(s: Session, item: MediaItem) {
         } finally { loaded = true }
     }
     LaunchedEffect(loaded, episode) {
-        if (!loaded) return@LaunchedEffect
+        if (!loaded || (episode == null && s.requestedEpisode?.mediaId == item.id)) return@LaunchedEffect
         fetching = true
         streams = emptyList()
         try {
@@ -85,6 +88,12 @@ fun Details(s: Session, item: MediaItem) {
                     if (media.directors.isNotEmpty()) Text("Directed by " + media.directors.joinToString())
                     if (media.cast.isNotEmpty()) Text("Cast    " + media.cast.joinToString { it.name }, color = TextSecondary)
                 }
+            }
+        }
+        episode?.let { ep ->
+            val entry = item.playlistEntry(ep)
+            if (entry.episodeData != null) item {
+                Box(Modifier.padding(start = 36.dp)) { PlaylistMenu(s, entry) }
             }
         }
         if (episodes.size > 1) {

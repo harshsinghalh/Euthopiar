@@ -23,6 +23,7 @@ kotlin {
                 "com/euthopiar/data/sync/TrackerReconciliationPolicy.kt",
                 "com/euthopiar/data/sync/SyncCoordinator.kt",
                 "com/euthopiar/download/DownloadItem.kt",
+                "com/euthopiar/data/repository/PlaylistModels.kt",
                 "com/euthopiar/desktop/**",
             )
         }

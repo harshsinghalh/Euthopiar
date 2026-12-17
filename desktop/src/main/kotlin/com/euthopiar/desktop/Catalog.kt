@@ -18,6 +18,7 @@ data class Settings(
     val addons: List<String> = emptyList(),
     val downloads: List<Transfer> = emptyList(),
     val customPlayer: ExternalPlayer? = null,
+    val playlistKey: String? = null,
     val scale: String = "balanced",
     val maxMb: Int = 500,
     val days: Int = 7,
