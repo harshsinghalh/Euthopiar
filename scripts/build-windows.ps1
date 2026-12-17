@@ -24,8 +24,12 @@ if ($Development) {
     python scripts/audit-image.py $app
     Remove-Item Env:EUTHOPIAR_MPV_DIR
 }
-$probe = Start-Process -FilePath "$app/Euthopiar.exe" -ArgumentList '--check-runtime' -PassThru
+$jdk = if ($env:EUTHOPIAR_JBR) { $env:EUTHOPIAR_JBR } else { $env:JAVA_HOME }
+# Exercise the staged classpath and report JVM errors before invoking the windowed launcher.
+& "$jdk/bin/java.exe" --enable-native-access=ALL-UNNAMED -cp "$app/app/*" com.euthopiar.desktop.MainKt --check-runtime
+$probe = Start-Process -FilePath "$app/Euthopiar.exe" -ArgumentList '--check-runtime' -PassThru -RedirectStandardOutput "$stage/stdout.log" -RedirectStandardError "$stage/stderr.log"
 if (!$probe.WaitForExit(45000)) { $probe.Kill($true); throw 'Packaged launcher hung during preflight' }
+Get-Content "$stage/stdout.log", "$stage/stderr.log"
 if ($probe.ExitCode -ne 0) { throw "Packaged runtime probe exited with $($probe.ExitCode)" }
 function Set-EuthopiarSignature([string]$FilePath) {
     if ($SigningThumbprint) {
@@ -34,7 +38,6 @@ function Set-EuthopiarSignature([string]$FilePath) {
     }
 }
 Set-EuthopiarSignature "$app/Euthopiar.exe"
-$jdk = if ($env:EUTHOPIAR_JBR) { $env:EUTHOPIAR_JBR } else { $env:JAVA_HOME }
 $description = 'Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user.'
 $cpu = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
 $variant = if ($Development) { "development-$cpu" } else { $cpu }
