@@ -1,0 +1,73 @@
+# Euthopiar Desktop development builds
+
+Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user.
+
+These unsigned builds are for testing with a separate profile. They do not implement every Android feature. Review the [conversion ledger](conversion-ledger.md) for test results, [migration inventory](migration-inventory.md) for source ownership and [codec audit](licensing-and-codecs.md) before distributing binaries.
+
+## Try a build
+
+Use a package from the [desktop workflow](https://github.com/harshsinghalh/Euthopiar/actions/workflows/desktop-release.yml?query=branch%3Adesktop-conversion). Download the artifact named `Euthopiar-development-<runner>` for your CPU. The checks artifacts contain reports. GitHub retains package artifacts for 14 days. An unpublished draft on the fork is visible only to maintainers. A package built on Ubuntu does not establish compatibility with every Debian, RPM or Arch system.
+
+| Host | Archive or installer | Media runtime |
+|---|---|---|
+| Ubuntu 24.04 or Debian 12+, x64 or ARM64 | Extract the portable tarball and run `Euthopiar/bin/Euthopiar`, or install the matching deb using apt | System libmpv ABI 2, GTK 3, fontconfig, X11 or XWayland and an audio server. Install libsecret-tools to use Secret Service. |
+| Fedora or Arch | RPM, AppImage or portable tarball for evaluation | A matching mpv-libs or mpv package providing libmpv.so.2. The RPM was built on Ubuntu. Native installation and SELinux tests are pending. |
+| Windows | Per-user MSI, EXE or extracted portable ZIP | Supply a trusted libmpv-2.dll and its dependencies with the same architecture as the app. Set EUTHOPIAR_MPV_DIR to that absolute folder, or keep the DLL beside the portable executable. |
+
+Use the checksum file that accompanies the exact download. On Linux run `sha256sum -c SHA256SUMS.txt` from the directory containing the full package set. On Windows compare `Get-FileHash -Algorithm SHA256 -LiteralPath .\package.msi` with the named entry. Verify individual downloads by matching the exact file name and hash. A hash checks integrity. Development binaries carry no publisher signature.
+
+For a local runtime check use `Euthopiar/bin/Euthopiar --check-runtime` from the Linux extraction directory. On Windows use `(Start-Process .\Euthopiar.exe -ArgumentList '--check-runtime' -PassThru -Wait).ExitCode` in the app folder. A successful check returns zero after loading SQLite and initializing libmpv. It does not access a profile or exercise a display driver. These builds do not bundle an external player or codec pack.
+
+Ubuntu 22.04 has a different system libmpv ABI. Do not create a compatibility symlink. Use a compatible ABI 2 installation for the lab, or wait for a separately validated distribution. Avoid portable mode in a read-only AppImage mount.
+
+## First use
+
+1. Unlock the system vault. Without Secret Service on Linux, choose a passphrase of at least 12 characters. Losing the passphrase or the account key can make settings and playlists unrecoverable.
+2. In Settings, enter the HTTPS manifest address of a trusted Stremio addon. No sources are bundled. HTTP loopback is supported for local tests.
+3. Open a title from Home or Search. Use Watchlist or Playlists to save it. For series, select a season and use Save episode. Library shows saved lists, playback progress and downloads.
+4. Select a direct source for internal playback. For a supported direct file, Download writes to permanent storage. Completed files are available from Library when the addon is offline. Open in launches a detected player or a trusted path set in Settings. URLs and headers sent to another player may be visible in the local process list. Use the internal player for private links.
+5. The optional update check looks for newer stable desktop packages on the upstream GitHub project. It filters by CPU and OS. Verify file compares a local download against the published asset digest. The checker never installs or executes a file.
+
+| Keys | Action |
+|---|---|
+| Ctrl+K, Ctrl+F, or / from Home | Search |
+| Space, Left or Right | Pause or resume, seek |
+| Up or Down, M | Volume, mute |
+| F, Esc | Toggle fullscreen, exit or go back |
+| S, A | Cycle subtitle or audio tracks |
+| [ and ] | Change playback speed |
+| Comma and period | Adjust audio delay |
+| Minus and equals | Adjust subtitle delay |
+
+## Data and privacy
+
+Linux uses `euthopiar` under XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_CACHE_HOME. Windows uses `%APPDATA%\Euthopiar` for configuration and `%LOCALAPPDATA%\Euthopiar` for data and cache. Pass `--portable` or use the EuthopiarData directory adjacent to the launcher. Portable paths do not make DPAPI or keyring credentials portable across accounts.
+
+Keep the data and configuration directories together when backing up a closed profile. Room stores viewing history and the watchlist in a local SQLite database. User playlists use a separate AES-GCM file with a random key protected by the settings vault. Downloads are regular local media files. Cache clearing excludes the download root. Never point a development build at live Android app data.
+
+No inbound discovery firewall exception is needed for the currently implemented local workflow. Browser OAuth uses a temporary loopback listener. Do not open TCP 47831, UDP 5353 or UDP 1900 to the Internet. TV pairing, mDNS and DLNA are pending. Future LAN tests require a trusted private network and scoped local rules.
+
+## Build from source
+
+The desktop Gradle build imports source files and the version catalog from the Android checkout. Run from the repository root. Use JDK 21 for Gradle, JBR SDK 25 for packaging, Python 3.11+, FFmpeg for generated fixtures and a matching system media runtime. The desktop build uses Kotlin 2.5.0, Compose 1.13.0 and Room 2.8.5. Android retains its own Gradle wrapper, Kotlin, AGP and Room versions.
+
+On Linux, install the dependencies above plus D-Bus, GLib tools, Python, binutils, xdotool, Xvfb, xauth and standard tar, gzip and zstd tools. For all five package formats include dpkg-deb, rpmbuild, curl and the mpv CLI. The helper downloads pinned AppImage tools and verifies their hashes.
+
+```bash
+export EUTHOPIAR_JBR=/absolute/path/to/jbrsdk-25
+desktop/gradlew -p desktop run
+EUTHOPIAR_EXTERNAL_MPV=1 RPM=1 APPIMAGE=1 xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' scripts/build-linux.sh
+EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb desktop/build/compose/binaries/main/app/Euthopiar/bin/Euthopiar --offline
+```
+
+Windows development builds require PowerShell 7.3+, matching JBR SDK, WiX 3.14.1, Visual Studio native tools including dumpbin, Python and FFmpeg. Windows ARM64 also uses CMake and an ARM64 C++ toolchain to build the SQLite JNI library.
+
+```powershell
+$env:EUTHOPIAR_JBR = 'C:\Tools\jbrsdk-25'
+$env:EUTHOPIAR_MPV_DIR = 'C:\Tools\mpv-runtime'
+.\scripts\build-windows.ps1 -Development -RuntimeDirectory $env:EUTHOPIAR_MPV_DIR
+```
+
+Linux outputs are below `desktop/build/packages`. Windows uses `desktop/build/<build-id>/packages`. The signed Windows packaging path requires a reviewed runtime, notices and a signing identity. The WinGet generator requires an already published, validly signed MSI. The Flatpak builder requires a reviewed codec tree and matching runtime. Neither path has release clearance.
+
+The Android wrapper still builds from the repository root. The GitHub workflow supplies the non-secret Trakt client ID fixture only for the core URL tests and removes it before assembling app binaries. Never overwrite a developer's local.properties with test data.

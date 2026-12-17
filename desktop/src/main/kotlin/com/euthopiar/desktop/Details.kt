@@ -258,6 +258,7 @@ fun Preferences(s: Session) {
             }
             item { Integrations(s) }
             item { ExternalPlayerSettings(s) }
+            item { Updates(s) }
             item {
                 Text("Card size", style = AppTypography.titleLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

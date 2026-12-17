@@ -252,7 +252,7 @@ Euthopiar works with Nuvio-compatible plugins. Add the manifest link in **Settin
 
 <br/>
 
-**Android** and **[Android TV](https://github.com/TheARCreactorGUY/EuthopiarTV)** are both live! Desktop and iOS are on the roadmap.
+**Android** and **[Android TV](https://github.com/TheARCreactorGUY/EuthopiarTV)** are both live! This branch also contains [Linux and Windows development builds](docs/desktop.md). Full desktop parity is still in progress. iOS remains on the roadmap.
 
 </details>
 

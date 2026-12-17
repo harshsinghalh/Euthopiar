@@ -20,25 +20,27 @@ class SequentialStreamManagerTest {
     // isEof flag can race with DNS failure and leave streamError set instead.
     private fun withEmptyChunkedStream(check: (SequentialStreamSession) -> Unit) {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 1)
-        server.createContext("/video.mp4") { exchange ->
-            exchange.use { it.sendResponseHeaders(200, 0) }
-        }
-        server.start()
-        try {
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 10_000
             val session = SequentialStreamSession(
                 context = context,
-                url = "http://127.0.0.1:${server.address.port}/video.mp4",
+                url = "http://127.0.0.1:${server.localPort}/video.mp4",
                 headers = emptyMap(),
                 okHttpClient = okhttp3.OkHttpClient.Builder().proxy(java.net.Proxy.NO_PROXY).build()
             )
             try {
+                server.accept().use { client ->
+                    client.soTimeout = 10_000
+                    val input = client.getInputStream().bufferedReader(Charsets.US_ASCII)
+                    assertTrue(input.readLine().startsWith("GET /video.mp4 "))
+                    while (requireNotNull(input.readLine()).isNotEmpty()) Unit
+                    val response = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n0\r\n\r\n"
+                    client.getOutputStream().write(response.toByteArray(Charsets.US_ASCII))
+                }
                 check(session)
             } finally {
                 session.release()
             }
-        } finally {
-            server.stop(0)
         }
     }
 
