@@ -1,0 +1,121 @@
+name: Desktop build and distribution checks
+on:
+  push:
+    branches: [desktop-conversion]
+  workflow_dispatch:
+    inputs:
+      platform_lab:
+        type: boolean
+        description: Run on provisioned native system runners
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-36' 'build-tools;34.0.0'
+      - name: Run core URL contract tests using a non-secret client ID
+        run: |
+          test ! -e local.properties
+          printf 'TRAKT_CLIENT_ID=euthopiar-unit-test-only\n' > local.properties
+          bash gradlew :core:testDebugUnitTest --max-workers=2
+          mv local.properties "$RUNNER_TEMP/unit-test.properties"
+      - name: Build Android without fixture configuration
+        run: bash gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleRelease --max-workers=2 --continue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-test-reports
+          path: '*/build/reports/tests/'
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python scripts/setup-jbr.py
+      - name: Install system runtime for tests
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libmpv2 libgtk-3-0t64 ffmpeg zstd xvfb xauth xdotool rpm
+      - name: Build, exercise libmpv and audit development packages
+        if: runner.os == 'Linux'
+        env:
+          RPM: '1'
+        run: |
+          scripts/build-linux.sh
+          dpkg-deb -x desktop/build/packages/*/*.deb "$RUNNER_TEMP/installed"
+          xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/installed/usr/bin/euthopiar"
+      - name: Windows compile and runtime image check
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          .\desktop\gradlew.bat -p desktop testClasses createDistributable --max-workers=2
+          if ($LASTEXITCODE) { throw 'Windows build failed' }
+          python tests/stress/schema.py
+          Write-Output 'BLOCKED_ENV Native Windows tests require an audited libmpv runtime on the platform lab runner.'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-checks-${{ matrix.os }}
+          path: |
+            desktop/build/reports/tests/
+            desktop/build/compose-reports/
+            desktop/build/packages/
+          retention-days: 7
+
+  linux-lab:
+    if: github.event_name == 'workflow_dispatch' && inputs.platform_lab
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: [ubuntu-22, ubuntu-24, debian-12, fedora, rhel, arch]
+        cpu: [X64, ARM64]
+    runs-on: [self-hosted, linux, "${{ matrix.cpu }}", "${{ matrix.distro }}"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check-linux-host.sh "${{ matrix.distro }}"
+      - run: scripts/build-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-lab-${{ matrix.distro }}-${{ matrix.cpu }}
+          path: desktop/build/packages/
+
+  windows-lab:
+    if: github.event_name == 'workflow_dispatch' && inputs.platform_lab
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [win10, win11]
+        cpu: [X64, ARM64]
+    runs-on: [self-hosted, windows, "${{ matrix.cpu }}", "${{ matrix.os }}"]
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: .\scripts\build-windows.ps1 -RuntimeDirectory $env:MPV_RUNTIME
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-lab-${{ matrix.os }}-${{ matrix.cpu }}
+          path: desktop/build/*/packages/
