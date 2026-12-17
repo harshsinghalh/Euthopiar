@@ -94,6 +94,7 @@ tasks.test {
         systemProperty("androidx.sqlite.driver.bundled.path", it)
     }
     inputs.property("testDbus", providers.environmentVariable("EUTHOPIAR_DBUS_TEST").orElse(""))
+    inputs.property("testExternalPlayer", providers.environmentVariable("EUTHOPIAR_EXTERNAL_MPV").orElse(""))
     inputs.property("testVideo", providers.environmentVariable("EUTHOPIAR_TEST_VIDEO").orElse(""))
     testLogging { events("failed", "skipped", "passed") }
 }

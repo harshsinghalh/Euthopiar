@@ -13,6 +13,11 @@ enum class Platform(val decoders: List<String>, val mpv: String) {
     Linux(listOf("vaapi", "nvdec", "vulkan", "vdpau", "no"), "libmpv.so.2"),
     Windows(listOf("d3d11va", "d3d11va-copy", "dxva2-copy", "no"), "libmpv-2");
 
+    fun playerLocator(): PlayerLocator = when (this) {
+        Linux -> LinuxPlayers()
+        Windows -> WindowsPlayers()
+    }
+
     fun integration(selection: Selection, send: (PlayerCommand) -> Boolean): MediaIntegration? =
         when (this) {
             Linux -> LinuxMedia.open(selection, send)

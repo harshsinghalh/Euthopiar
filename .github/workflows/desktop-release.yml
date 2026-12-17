@@ -71,14 +71,14 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libmpv2 libgtk-3-0t64 ffmpeg zstd xvfb xauth xdotool rpm dbus-daemon libglib2.0-bin
+          sudo apt-get install -y libmpv2 mpv libgtk-3-0t64 ffmpeg zstd xvfb xauth xdotool rpm dbus-daemon libglib2.0-bin
       - name: Build, exercise libmpv and audit development packages
         if: runner.os == 'Linux'
         env:
           RPM: '1'
           APPIMAGE: '1'
         run: |
-          scripts/build-linux.sh
+          EUTHOPIAR_EXTERNAL_MPV=1 xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' scripts/build-linux.sh
           dpkg-deb -x desktop/build/packages/*/*.deb "$RUNNER_TEMP/installed"
           xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/installed/usr/bin/euthopiar"
           appimage=$(realpath desktop/build/packages/*/*.AppImage)

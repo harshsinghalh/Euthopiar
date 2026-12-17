@@ -21,6 +21,20 @@ import kotlinx.coroutines.*
 
 @Composable
 fun Details(s: Session, item: MediaItem) {
+    val custom = s.settings.customPlayer
+    val players by produceState<List<ExternalPlayer>>(emptyList(), custom) {
+        try {
+            value = withContext(Dispatchers.IO) {
+                (listOfNotNull(custom) + s.playerLocator.discover()).distinctBy { it.executable }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            System.err.println("event=player_discovery_failed cause=${failure.javaClass.simpleName}")
+            value = listOfNotNull(custom)
+            s.warning = "Automatic player detection failed. You can choose a player in Settings."
+        }
+    }
     var detail by remember(item) { mutableStateOf<MediaDetail?>(null) }
     var episode by remember(item) { mutableStateOf<EpisodeItem?>(null) }
     var streams by remember(item) { mutableStateOf<List<StreamItem>>(emptyList()) }
@@ -104,6 +118,7 @@ fun Details(s: Session, item: MediaItem) {
                     Icon(LucideIcons.Play, "Play")
                     Text(listOfNotNull(source.addonName, source.streamLabel, source.quality, source.container.name)
                         .joinToString("   ·   "), Modifier.weight(1f).padding(start = 18.dp))
+                    if (players.isNotEmpty()) ExternalMenu(s, players, Selection(item, episode, source))
                     if (source.downloadable()) TextButton({
                         scope.launch { s.task("Could not add this download.") { s.downloads.add(Selection(item, episode, source)) } }
                     }) { Text("Download") }
@@ -233,6 +248,7 @@ fun Preferences(s: Session) {
                 }
             }
             item { Integrations(s) }
+            item { ExternalPlayerSettings(s) }
             item {
                 Text("Card size", style = AppTypography.titleLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

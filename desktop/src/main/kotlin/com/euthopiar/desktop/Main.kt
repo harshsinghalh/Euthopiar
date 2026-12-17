@@ -45,6 +45,7 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
         private set
     var needsPassword by mutableStateOf(false)
         private set
+    val playerLocator = platform.playerLocator()
     val trackers = Trackers(this)
     val downloads = Downloads(this)
     val debrid = com.euthopiar.core.debrid.DebridManager()
