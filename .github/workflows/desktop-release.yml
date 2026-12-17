@@ -5,6 +5,10 @@ on:
     paths-ignore: ['**/*.md']
   workflow_dispatch:
     inputs:
+      stage_draft:
+        type: boolean
+        description: Stage passing packages as an unpublished GitHub draft
+        default: false
       platform_lab:
         type: boolean
         description: Run on provisioned native system runners
@@ -99,6 +103,13 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: .\tests\stress\windows-install.ps1
+      - name: Report native crash frames
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-ChildItem . -Filter 'hs_err_pid*.log' -Recurse | ForEach-Object {
+            Get-Content $_.FullName -TotalCount 120 | Select-String '^(Current thread|Native frames|[CVvJj]  |# )'
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -149,3 +160,40 @@ jobs:
         with:
           name: windows-lab-${{ matrix.os }}-${{ matrix.cpu }}
           path: desktop/build/*/packages/
+
+  stage-draft:
+    needs: desktop
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/desktop-conversion' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.stage_draft) ||
+       (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[desktop-draft] ')))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Euthopiar-development-*
+          path: checked
+      - name: Recheck checksums for successful package jobs
+        run: |
+          python3 scripts/collect-desktop-packages.py checked staged
+          (cd staged && sha256sum -c SHA256SUMS.txt)
+      - name: Upload an unpublished development draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/notes" <<'NOTES'
+          **Unsigned development builds for testing only.** Android parity, hardware validation and redistribution clearance are incomplete. Only platforms that passed their packaging checks are included. Review docs/conversion-ledger.md before testing.
+
+          Linux requires system libmpv.so.2. Windows requires a compatible external libmpv-2.dll and EUTHOPIAR_MPV_DIR. See DEVELOPMENT.txt for details. Keep a separate profile. Verify the downloaded package against SHA256SUMS.txt.
+
+          Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user.
+          NOTES
+          printf '\n[Build and test results](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$RUNNER_TEMP/notes"
+          gh release create "desktop-dev-$GITHUB_RUN_ID" --draft --prerelease --target "$GITHUB_SHA" \
+            --title "Euthopiar Desktop development build ${GITHUB_SHA:0:7}" --notes-file "$RUNNER_TEMP/notes" staged/*

@@ -42,6 +42,20 @@ class ProtocolTest {
         assertEquals(input.mediaId, output.mediaId)
     }
 
+    @Test fun overlappingHandlesAndRepeatedNativeShutdown() {
+        val first = Mpv(Platform.current(), headless = true)
+        try {
+            Mpv(Platform.current(), headless = true).use { second ->
+                assertTrue(first.probe().contains("FFmpeg"))
+                first.close()
+                assertTrue(second.probe().contains("FFmpeg"))
+                assertFailsWith<IllegalStateException> { first.probe() }
+            }
+        } finally {
+            first.close()
+        }
+    }
+
     @Test fun nativePlayback() {
         val file = System.getenv("EUTHOPIAR_TEST_VIDEO")
         org.junit.Assume.assumeNotNull(file)

@@ -4,6 +4,7 @@ import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
 import com.sun.jna.StringArray
+import java.lang.reflect.Proxy
 import java.nio.file.Path
 
 internal interface LibMpv : Library {
@@ -17,9 +18,36 @@ internal interface LibMpv : Library {
     fun mpv_terminate_destroy(handle: Pointer)
 }
 
+// All sessions share JNA's process-wide DLL. Release it on the last caller's
+// thread after mpv_terminate_destroy, before Windows begins JVM process teardown.
+private object MpvBindings {
+    private var active: LibMpv? = null
+    private var users = 0
+
+    @Synchronized
+    fun acquire(platform: Platform): LibMpv {
+        val library = active ?: Native.load(platform.runtimeLibrary(), LibMpv::class.java,
+            mapOf(Library.OPTION_STRING_ENCODING to "UTF-8")).also { active = it }
+        users++
+        return library
+    }
+
+    @Synchronized
+    fun release(library: LibMpv, platform: Platform) {
+        check(library === active && users > 0)
+        users--
+        if (users == 0 && platform == Platform.Windows) {
+            active = null
+            val handler = Proxy.getInvocationHandler(library) as Library.Handler
+            handler.nativeLibrary.close()
+        }
+    }
+}
+
 /** One handle per playback session. All native calls run on the owning playback thread. */
 class Mpv(private val platform: Platform, private val windowId: Long? = null, private val headless: Boolean = false) : MediaEngine {
-    private val lib = Native.load(platform.runtimeLibrary(), LibMpv::class.java, mapOf(Library.OPTION_STRING_ENCODING to "UTF-8"))
+    private val lib = MpvBindings.acquire(platform)
+    private var closed = false
     private var context: Pointer? = null
     private var lastDecoder: String? = null
     private var loaded = false
@@ -42,7 +70,7 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
     }
 
     fun probe(): String {
-        check(headless && context == null)
+        check(!closed && headless && context == null)
         context = checkNotNull(lib.mpv_create())
         option("config", "no")
         option("load-scripts", "no")
@@ -72,7 +100,7 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
     }
 
     private fun start(request: PlaybackRequest) {
-        check(context == null)
+        check(!closed && context == null)
         context = checkNotNull(lib.mpv_create()) { "Cannot create a libmpv context" }
         try {
             option("config", "no")
@@ -176,8 +204,10 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
     }
 
     override fun close() {
-        val active = context ?: return
+        if (closed) return
+        closed = true
+        context?.let { lib.mpv_terminate_destroy(it) }
         context = null
-        lib.mpv_terminate_destroy(active)
+        MpvBindings.release(lib, platform)
     }
 }

@@ -19,9 +19,7 @@ function Invoke-EuthopiarMsi([string]$Action) {
 }
 Invoke-EuthopiarMsi 'i'
 try {
-    $process = Start-Process $launcher -ArgumentList '--check-runtime' -PassThru
-    if (!$process.WaitForExit(45000)) { $process.Kill($true); throw 'Installed launcher hung' }
-    if ($process.ExitCode -ne 0) { throw "Installed runtime probe failed with $($process.ExitCode)" }
+    & .\scripts\verify-windows-launch.ps1 -Launcher $launcher
 } finally {
     Invoke-EuthopiarMsi 'x'
 }

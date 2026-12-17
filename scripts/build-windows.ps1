@@ -27,10 +27,7 @@ if ($Development) {
 $jdk = if ($env:EUTHOPIAR_JBR) { $env:EUTHOPIAR_JBR } else { $env:JAVA_HOME }
 # Exercise the staged classpath and report JVM errors before invoking the windowed launcher.
 & "$jdk/bin/java.exe" --enable-native-access=ALL-UNNAMED -cp "$app/app/*" com.euthopiar.desktop.MainKt --check-runtime
-$probe = Start-Process -FilePath "$app/Euthopiar.exe" -ArgumentList '--check-runtime' -PassThru -RedirectStandardOutput "$stage/stdout.log" -RedirectStandardError "$stage/stderr.log"
-if (!$probe.WaitForExit(45000)) { $probe.Kill($true); throw 'Packaged launcher hung during preflight' }
-Get-Content "$stage/stdout.log", "$stage/stderr.log"
-if ($probe.ExitCode -ne 0) { throw "Packaged runtime probe exited with $($probe.ExitCode)" }
+& "$PSScriptRoot/verify-windows-launch.ps1" -Launcher "$app/Euthopiar.exe"
 function Set-EuthopiarSignature([string]$FilePath) {
     if ($SigningThumbprint) {
         signtool sign /sha1 $SigningThumbprint /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $FilePath
