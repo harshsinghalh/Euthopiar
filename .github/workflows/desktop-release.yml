@@ -22,8 +22,13 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-24.04
+    outputs:
+      revision: ${{ steps.apks.outputs.revision }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           java-version: '21'
@@ -49,6 +54,15 @@ jobs:
           mv local.properties "$RUNNER_TEMP/unit-test.properties"
       - name: Build Android without fixture configuration
         run: bash gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleRelease --max-workers=2 --continue
+      - name: Check signatures and test configuration of both APKs
+        id: apks
+        run: scripts/check-android-packages.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-regression-builds
+          path: app/build/verified-android/
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -56,6 +70,34 @@ jobs:
           path: |
             */build/reports/tests/
             */build/test-results/*/*.xml
+
+  stage-android:
+    needs: android
+    if: >-
+      success() && github.event_name == 'push' && github.ref == 'refs/heads/desktop-conversion' &&
+      startsWith(github.event.head_commit.message, '[android-draft] ')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-regression-builds
+          path: verified
+      - name: Fill an existing empty Android test draft for this exact source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.android.outputs.revision }}
+        working-directory: verified
+        run: |
+          set -euo pipefail
+          [[ "$REVISION" =~ ^[a-f0-9]{40}$ ]]
+          tag="android-check-${REVISION:0:7}"
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish,assets |
+            jq -e --arg rev "$REVISION" '.isDraft and .isPrerelease and .targetCommitish == $rev and (.assets | length == 0)'
+          sha256sum --check SHA256SUMS.txt
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" SHA256SUMS.txt "Euthopiar-1.9.2-${REVISION:0:7}-"{debug,minified}.apk
 
   desktop:
     strategy:
