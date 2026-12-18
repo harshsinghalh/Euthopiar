@@ -1,6 +1,7 @@
 """Local Stremio integration fixture. All frames are generated and served on loopback only."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 import subprocess
 from pathlib import Path
 import tempfile
@@ -10,6 +11,20 @@ def generate(path, *options):
                     "testsrc2=duration=20:size=640x360:rate=24", *options, str(path)], check=True)
 
 class Handler(BaseHTTPRequestHandler):
+    def video_headers(self, size):
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Length", str(size))
+        self.send_header("Cache-Control", "public, max-age=300")
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("ETag", '"generated-video-v1"')
+
+    def do_HEAD(self):
+        if self.path != "/test.mp4" or self.headers.get("X-Test-Stream") != "expected":
+            return self.send_error(404)
+        self.send_response(200)
+        self.video_headers((root / "test.mp4").stat().st_size)
+        self.end_headers()
+
     def do_GET(self):
         if self.path == "/manifest.json":
             payload = {"id": "test.local", "name": "Local QA", "version": "1.0.0", "types": ["movie"],
@@ -26,9 +41,24 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/test.mp4" and self.headers.get("X-Test-Stream") != "expected":
                 return self.send_error(403)
             data = (root / self.path[1:]).read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "image/png" if self.path.endswith("png") else "video/mp4")
-            self.send_header("Content-Length", str(len(data)))
+            if self.path.endswith("png"):
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(data)))
+            elif self.headers.get("If-Match") == '"generated-video-v1"':
+                bounds = re.fullmatch(r"bytes=(\d+)-(\d+)", self.headers.get("Range", ""))
+                if not bounds:
+                    return self.send_error(416)
+                first, last = map(int, bounds.groups())
+                if not 0 <= first <= last < len(data):
+                    return self.send_error(416)
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {first}-{last}/{len(data)}")
+                data = data[first:last+1]
+                self.video_headers(len(data))
+            else:
+                self.send_response(200)
+                self.video_headers(len(data))
             self.end_headers()
             self.wfile.write(data)
             return
@@ -37,6 +67,8 @@ class Handler(BaseHTTPRequestHandler):
         data = json.dumps(payload).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
+        if self.path.startswith(("/catalog/", "/meta/")):
+            self.send_header("Cache-Control", "public, max-age=300")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)

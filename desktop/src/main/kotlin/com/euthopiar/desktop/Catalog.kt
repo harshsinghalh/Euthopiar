@@ -26,6 +26,7 @@ data class Settings(
     val classifications: Map<String, String> = emptyMap(),
     val customPlayer: ExternalPlayer? = null,
     val playlistKey: String? = null,
+    val cacheKey: String? = null,
     val scale: String = "balanced",
     val maxMb: Int = 500,
     val days: Int = 7,
@@ -105,7 +106,8 @@ class Catalog(val transport: Transport, val db: AppDatabase, private val profile
     suspend fun rows(addons: List<ManagedAddon>, query: String): List<Shelf> {
         val definitions = if (query.isBlank()) buildHomeCatalogDefinitions(providers(addons)) else buildSearchCatalogDefinitions(providers(addons))
         val shelves = collect(definitions) { row ->
-            val raw = transport.json(row.buildCatalogUrl(search = query))
+            val url = row.buildCatalogUrl(search = query)
+            val raw = if (query.isBlank()) transport.metadata(url) else transport.json(url)
             val items = HomeCatalogParser.parseCatalog(raw, row.addonName)
             Shelf(row.defaultTitle, items.filter(::permits))
         }.filter { it.items.isNotEmpty() }
@@ -121,7 +123,7 @@ class Catalog(val transport: Transport, val db: AppDatabase, private val profile
             .sortedByDescending { it.displayTitle == item.provider }
         val details = collect(providers) {
             val url = buildAddonResourceUrl(it.manifestUrl, "meta", type, item.id)
-            requireNotNull(AddonMetaParser.parseMeta(transport.json(url), it.displayTitle))
+            requireNotNull(AddonMetaParser.parseMeta(transport.metadata(url), it.displayTitle))
         }
         if (profile.kids && details.any { !FamilyFilter.accepts(item, it) }) {
             denied.add(item.id)

@@ -275,12 +275,22 @@ internal fun Artwork(s: Session, url: String?, modifier: Modifier) {
         value = withContext(Dispatchers.IO) {
             try {
                 val cached = if (s.profile.guest) null else s.cache.readImage(url)
-                val bytes = cached ?: s.catalog.transport.bytes(url)
-                SkiaImage.makeFromEncoded(bytes).use {
+                fun decode(bytes: ByteArray) = SkiaImage.makeFromEncoded(bytes).use {
                     require(it.width.toLong() * it.height <= 24_000_000L)
-                    if (cached == null && !s.profile.guest) s.cache.putImage(url, bytes)
                     it.toComposeImageBitmap()
                 }
+                if (cached != null) {
+                    try {
+                        return@withContext decode(cached)
+                    } catch (failure: Exception) {
+                        System.err.println("event=poster_corrupt cause=" + failure.javaClass.simpleName)
+                        s.cache.forgetImage(url)
+                    }
+                }
+                val bytes = s.catalog.transport.bytes(url)
+                val decoded = decode(bytes)
+                if (!s.profile.guest) s.cache.putImage(url, bytes)
+                decoded
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

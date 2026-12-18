@@ -74,6 +74,13 @@ def test(binary, folder, offline):
                 wait_for(lambda: path in (folder/"addon.log").read_text(), path, 12)
                 time.sleep(1)
             request("/catalog/movie/")
+            cached = folder/"cache/euthopiar"
+            def entries(category):
+                return [p for p in (cached/category).glob("*") if p.is_file() and p.suffix != ".tmp"]
+            wait_for(lambda: entries("http"), "catalog disk cache")
+            for entry in entries("http"):
+                data = entry.read_bytes()
+                assert data and b"Decoder test" not in data and b"127.0.0.1" not in data
             click(325, 463)
             time.sleep(1)
             click(436, 462)
@@ -105,9 +112,15 @@ def test(binary, folder, offline):
                 click(1110, 250)
             else:
                 click(323, 619)
-                request("/test.mp4 HTTP/1.1\" 200")
+                request('GET /test.mp4 HTTP/1.1" 206')
+                wait_for(lambda: entries("playback"), "progressive disk cache")
+                assert all(b"ftyp" not in p.read_bytes()[:32] for p in entries("playback"))
             wait_for(lambda: "event=decoder_selected" in (folder/"app.log").read_text(), "first frame")
             time.sleep(2)
+            assert "event=buffer_fallback" not in (folder/"app.log").read_text()
+            if offline:
+                assert not entries("playback")
+            print("PASS encrypted catalog and", "offline isolation" if offline else "validated ranges", flush=True)
             if private_bus:
                 def remote(method, *args):
                     return sp.check_output(["gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2.euthopiar",

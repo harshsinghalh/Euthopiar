@@ -85,6 +85,14 @@ Keep the data and configuration directories together when backing up a closed pr
 
 Browser OAuth uses a temporary loopback listener.
 
+## Smart cache
+
+Open Settings to see the size of images, HTTP data, playback buffers and P2P files. Choose 250 MB, 500 MB, 1 GB or 2 GB and a retention period of 3, 7, 14 or 30 days. Changes trigger cleanup. Use **Clean up now** to run it again or clear an individual category. The app removes abandoned temporary files and stale updates first. It keeps images for at least 14 days unless size or storage limits require earlier eviction. Below 512 MB free, it reduces the budget and stops new cache writes. Saved and in-progress downloads have a separate directory.
+
+An unlocked profile can reuse encrypted home catalog and detail responses when the provider explicitly allows public caching. Search, account requests and stream lists always go to the provider. The same profile key protects cached video blocks. Artwork remains ordinary image data. A provider can expire cached content before your retention period ends.
+
+For progressive MP4, MKV and WebM, the player checks for byte ranges, a stable file identifier and an explicit public lifetime. An eligible file plays through a temporary loopback address. Each block is checked against the same identifier before reuse. If a server sends inconsistent ranges, the player retries the original URL directly. Adaptive HLS and DASH, local downloads and requests with cookies or HTTP authorization use the native player directly. Cached blocks do not make a title available offline. Use Downloads for that.
+
 ## TV Companion
 
 Use a trusted private IPv4 network. The Android TV protocol uses unencrypted HTTP and WebSockets. A device on the network could read commands, pairing tokens, stream headers or shared keys. Keep TCP 47831, UDP 5353 (mDNS), UDP 47832 (discovery fallback) and UDP 1900 (DLNA) off the public Internet. On Windows allow the app only on a private network. On Linux restrict any firewall exception to the intended local subnet and interface.

@@ -30,7 +30,7 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
             val start = selection.startMs ?: s.catalog.resume(selection)
             withContext(Dispatchers.IO) {
                 val source = selection.source
-                s.platform.mediaEngine(handle).use { engine ->
+                BufferedEngine(s.cache) { s.platform.mediaEngine(handle) }.use { engine ->
                     if (selection.local != null) engine.play(PlaybackRequest(selection.local.toString(), positionMs = start, offline = true))
                     else engine.play(PlaybackRequest(requireNotNull(source.playableDirectUrl), source.headers, start,
                         source.externalSubtitles.firstOrNull()?.url, container = source.container))

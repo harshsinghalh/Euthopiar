@@ -228,14 +228,49 @@ private fun Integrations(s: Session) {
     }
 }
 
+private fun cacheSize(bytes: Long) = when {
+    bytes < 1024L -> "$bytes B"
+    bytes < (1L shl 20) -> "${bytes / 1024} KB"
+    else -> "${bytes / (1L shl 20)} MB"
+}
+
 @Composable
 fun Preferences(s: Session) {
     val scope = rememberCoroutineScope()
     val password = remember { TextFieldState() }
     val manifest = remember { TextFieldState() }
     var sizes by remember { mutableStateOf<Map<CacheCategory, Long>>(emptyMap()) }
-    suspend fun refresh() { sizes = withContext(Dispatchers.IO) { s.cache.breakdown() } }
-    LaunchedEffect(s.settings) { refresh() }
+    var result by remember { mutableStateOf<String?>(null) }
+    var emergency by remember { mutableStateOf(false) }
+    suspend fun refresh() {
+        val (measured, low) = withContext(Dispatchers.IO) {
+            s.cache.breakdown() to s.cache.lowStorage()
+        }
+        sizes = measured
+        emergency = low
+    }
+    fun cleanup(mb: Int = s.settings.maxMb, days: Int = s.settings.days) {
+        scope.launch {
+            s.task("Could not finish cache cleanup. Check storage permissions and try again.") {
+                if (mb != s.settings.maxMb || days != s.settings.days) s.update { it.copy(maxMb = mb, days = days) }
+                val report = withContext(Dispatchers.IO) { s.cache.maintain(mb, days) }
+                result = "Freed " + cacheSize(report.reclaimedBytes) + " from " + report.deletedFilesCount + " files"
+                refresh()
+            }
+        }
+    }
+    LaunchedEffect(s.unlocked, s.gated) {
+        if (s.unlocked && !s.gated) {
+            try {
+                refresh()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                System.err.println("event=cache_inspect_failed cause=" + failure.javaClass.simpleName)
+                result = "Storage unavailable. Check folder permissions and try again."
+            }
+        }
+    }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 48.dp), contentPadding = PaddingValues(vertical = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
@@ -301,28 +336,37 @@ fun Preferences(s: Session) {
                 }
             }
             item {
-                Text("Smart cache", style = AppTypography.titleLarge)
+                Row(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Smart cache", Modifier.weight(1f), style = AppTypography.titleLarge)
+                    Text(cacheSize(sizes.values.sum()), color = TextSecondary)
+                }
+                Text("Automatic cleanup keeps images for at least 14 days unless space is needed. Downloads are kept separately.",
+                    Modifier.widthIn(max = 620.dp), style = AppTypography.bodyMedium, color = TextSecondary)
+                if (emergency) Text("Less than 512 MB free. Cache writes are paused and the size limit is reduced.",
+                    color = GoldAccent)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (limit in listOf(250, 500, 1024, 2048)) {
                         FilterChip(limit == s.settings.maxMb, {
-                            scope.launch { s.task("Could not update cache size.") {
-                                s.update { it.copy(maxMb = limit) }
-                                withContext(Dispatchers.IO) { s.cache.maintain(limit, s.settings.days) }
-                                refresh()
-                            } }
+                            cleanup(mb = limit)
                         }, { Text(if (limit < 1024) "$limit MB" else "${limit / 1024} GB") })
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (days in listOf(3, 7, 14, 30)) {
                         FilterChip(days == s.settings.days, {
-                            scope.launch { s.task("Could not save retention.") { s.update { it.copy(days = days) } } }
+                            cleanup(days = days)
                         }, { Text("$days days") })
                     }
                 }
             }
         }
-        items(CacheCategory.entries) { category ->
+        if (s.unlocked && !s.gated) item {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                OutlinedButton({ cleanup() }, enabled = !s.busy) { Text("Clean up now") }
+                result?.let { Text(it, style = AppTypography.bodyMedium, color = TextSecondary) }
+            }
+        }
+        if (s.unlocked && !s.gated) items(CacheCategory.entries) { category ->
             val name = when (category) {
                 CacheCategory.IMAGES -> "Images"
                 CacheCategory.VIDEO_BUFFERS -> "Playback buffers"
@@ -331,10 +375,11 @@ fun Preferences(s: Session) {
             }
             Row(Modifier.widthIn(max = 620.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(name, Modifier.weight(1f))
-                Text("${(sizes[category] ?: 0L) / 1024} KB", color = TextSecondary)
+                Text(cacheSize(sizes[category] ?: 0L), color = TextSecondary)
                 TextButton({ scope.launch { s.task("Unable to clear cache.") {
                     withContext(Dispatchers.IO) { s.cache.clear(category) }
                     refresh()
+                    result = "Cleared $name"
                 } } }) { Text("Clear") }
             }
         }

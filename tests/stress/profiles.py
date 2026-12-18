@@ -65,8 +65,9 @@ def run(binary, folder):
                     click(739, 559)
                     xdo("type", "0412")
                     wait_for(lambda: filled_button(838, 628), "accept matching PIN")
+                    before = vault.read_bytes() if vault.exists() else None
                     click(858, 635)
-                    wait_for(vault.exists, "write Primary PIN")
+                    wait_for(lambda: vault.exists() and vault.read_bytes() != before, "write Primary PIN")
                     assert vault.stat().st_mode & 0o777 == 0o600
                     before = vault.read_bytes()
                     wait_for(filled_button, "return after setting Master PIN")

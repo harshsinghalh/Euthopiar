@@ -39,7 +39,7 @@ class DesktopHost(val platform: Platform, private val root: AppPaths) : AutoClos
         val profile = profiles.profile(id)
         val paths = profile.paths(root)
         val cache = DesktopCache(paths.cache, paths.downloads)
-        return Session(this, id, paths, Catalog(Transport(), AppDatabase.open(paths.database), profile), cache)
+        return Session(this, id, paths, Catalog(Transport(if (profile.guest) null else cache), AppDatabase.open(paths.database), profile), cache)
     }
 
     suspend fun enter(from: Session, id: String, pin: String): Boolean {
@@ -255,7 +255,27 @@ class Session(val host: DesktopHost, val profileId: String, val paths: AppPaths,
         check(!ready)
         settings = profiles.settings(profileId)
         catalog.restoreClassifications(settings.classifications)
-        withContext(Dispatchers.IO) { cache.maintain(settings.maxMb, settings.days) }
+        try {
+            if (!profile.guest) {
+                if (settings.cacheKey == null) {
+                    val key = java.util.Base64.getEncoder().encodeToString(nonce(32))
+                    update { it.copy(cacheKey = it.cacheKey ?: key) }
+                }
+                val key = java.util.Base64.getDecoder().decode(requireNotNull(settings.cacheKey))
+                try { cache.unlock(key) } finally { key.fill(0) }
+            }
+            withContext(Dispatchers.IO) {
+                cache.clear(CacheCategory.P2P_TORRENT)
+                val result = cache.maintain(settings.maxMb, settings.days)
+                if (result.lowStorageTriggered)
+                    System.err.println("event=low_storage reclaimed=" + result.reclaimedBytes)
+            }
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            System.err.println("event=cache_start_failed cause=" + failure.javaClass.simpleName)
+            warning = "Some cache files are unavailable. Check storage permissions in Settings."
+        }
         try {
             playlists.load()
         } catch (cancelled: CancellationException) {
@@ -334,7 +354,13 @@ class Session(val host: DesktopHost, val profileId: String, val paths: AppPaths,
         dlna.close()
         catalog.transport.close()
         catalog.db.close()
-        cache.clear(CacheCategory.P2P_TORRENT)
+        try {
+            cache.clear(CacheCategory.P2P_TORRENT)
+        } catch (failure: Exception) {
+            System.err.println("event=cache_exit_failed cause=" + failure.javaClass.simpleName)
+        } finally {
+            cache.close()
+        }
     }
 }
 
@@ -377,6 +403,20 @@ private fun runDesktop(host: DesktopHost) = application(exitProcessOnExit = fals
     val state = rememberWindowStateWithBounds(initialSize = DpSize(1240.dp, 820.dp))
     val fullscreen = {
         state.requestPlacement(if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else WindowPlacement.Fullscreen)
+    }
+    LaunchedEffect(session, session.unlocked, session.gated) {
+        if (session.unlocked && !session.gated) while (isActive) {
+            delay(12 * 60 * 60 * 1000L)
+            val options = session.settings
+            try {
+                withContext(Dispatchers.IO) { session.cache.maintain(options.maxMb, options.days) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                System.err.println("event=cache_maintenance_failed cause=" + failure.javaClass.simpleName)
+                session.warning = "Automatic cleanup failed. Check your cache in Settings."
+            }
+        }
     }
     LaunchedEffect(session.exiting, session.playing) {
         if (session.exiting && session.playing == null) exitApplication()

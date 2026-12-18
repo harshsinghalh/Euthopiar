@@ -57,7 +57,30 @@ fun decodeDocument(bytes: ByteArray): String {
     return text
 }
 
-class Transport : AutoCloseable {
+/** Only the catalogue and detail paths use this store. Streams and account traffic bypass it. */
+interface DocumentCache {
+    fun readDocument(url: String): String?
+    fun putDocument(url: String, document: String, expires: Long)
+}
+
+// Cache only explicitly public representations. Subtract time spent at shared caches
+// and upstream. Dropping responses that vary avoids reusing the wrong variant.
+fun Response.publicExpiry(now: Long = System.currentTimeMillis()): Long? {
+    val policy = cacheControl
+    if (!policy.isPublic || policy.isPrivate || policy.noStore || policy.noCache ||
+        policy.maxAgeSeconds <= 0 || priorResponse != null || header("Set-Cookie") != null ||
+        header("Vary") != null || request.header("Authorization") != null || request.header("Cookie") != null) return null
+    val lifetime = policy.maxAgeSeconds * 1000L
+    val ageHeader = header("Age")
+    val age = if (ageHeader == null) 0L else ageHeader.toLongOrNull()?.takeIf { it in 0..Int.MAX_VALUE } ?: return null
+    val served = headers.getDate("Date")?.time ?: receivedResponseAtMillis
+    val ageMs = maxOf(age * 1000L, (receivedResponseAtMillis - served).coerceAtLeast(0))
+    val expires = receivedResponseAtMillis + lifetime - ageMs
+    return expires.takeIf { it > now }
+}
+
+class Transport(private val cache: DocumentCache? = null) : AutoCloseable {
+    private data class Payload(val bytes: ByteArray, val expires: Long?)
     private val client = OkHttpClient.Builder()
         .callTimeout(25, TimeUnit.SECONDS)
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -67,7 +90,22 @@ class Transport : AutoCloseable {
 
     suspend fun json(url: String): String = decodeDocument(bytes(url))
 
-    suspend fun bytes(url: String): ByteArray = suspendCancellableCoroutine { continuation ->
+    suspend fun metadata(url: String): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val key = checkedUrl(url).toString()
+        cache?.readDocument(key)?.let { return@withContext it }
+        val payload = fetch(key)
+        val document = decodeDocument(payload.bytes)
+        if (cache != null && payload.expires != null) {
+            // Avoid retaining syntactically broken responses that passed only the size and depth guard.
+            require(kotlinx.serialization.json.Json.parseToJsonElement(document) is kotlinx.serialization.json.JsonObject)
+            cache.putDocument(key, document, payload.expires)
+        }
+        document
+    }
+
+    suspend fun bytes(url: String): ByteArray = fetch(url).bytes
+
+    private suspend fun fetch(url: String): Payload = suspendCancellableCoroutine { continuation ->
         val request = Request.Builder().url(checkedUrl(url)).header("User-Agent", "Euthopiar/1.9.2").build()
         val pending = client.newCall(request)
         continuation.invokeOnCancellation { pending.cancel() }
@@ -81,7 +119,7 @@ class Transport : AutoCloseable {
                         if (body.contentLength() > MAX_BYTES) throw IOException("Response too large")
                         val stream = body.source()
                         if (stream.request(MAX_BYTES.toLong() + 1)) throw IOException("Response too large")
-                        stream.readByteArray()
+                        Payload(stream.readByteArray(), if (it.code == 200) it.publicExpiry() else null)
                     }
                 } catch (failure: IOException) {
                     continuation.resumeWithException(failure)

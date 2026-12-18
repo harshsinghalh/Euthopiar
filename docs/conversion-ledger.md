@@ -17,7 +17,7 @@ Source baseline 93c6361 on main. Work is on desktop-conversion in the connected 
 | QuickJS and native torrent | BLOCKED | Android binaries only in this checkout. Equivalent desktop engine source, supervised JS sandbox and P2P kill-switch tests outstanding. Desktop rejects torrent streams. |
 | Media playback | IN_PROGRESS | libmpv API, Linux process isolation, playback shortcuts, direct streams, HLS and DASH, one conditional native UA retry, subtitle selection, resume, local files. Live hardware/HDR and passthrough, styled subtitle preview, skip-intro and trailer lifecycle remain. |
 | Downloads | IN_PROGRESS | Encrypted direct-file queue, range and validator checks, pause, resume, delete, preflight and test playback offline. Segmented and P2P downloads unavailable. |
-| Cache | IN_PROGRESS | Shared SmartCachePolicy with four protected roots and direct image caching. Full HTTP and video cache integration, recursive cleanup and crash recovery remain. |
+| Cache | IN_PROGRESS | Shared SmartCachePolicy, four category totals and controls, recursive cleanup, encrypted public catalog and progressive video caches. Native P2P production traffic and physical low-storage tests remain unverified. |
 | Credentials and paths | IN_PROGRESS | XDG, portable marker, AppData, single instance, Secret Service, passphrase vault and DPAPI. GNOME Keyring exercised in a disposable Debian session. KWallet and recovery UX need broader validation. |
 | Cloud and trackers | IN_PROGRESS | Desktop service clients compile. Loopback state and PKCE, rotation and scrobble hooks implemented. No live OAuth, QR fallback, complete incremental sync or three-way conflict stress. |
 | Supabase playlist RPC | BLOCKED | No signature in checkout. Current Android client uses a table upsert. No schema, RPC or wire contract changes. |
@@ -257,3 +257,29 @@ Use separate directories for the desktop and Android releases. Downloaded each a
 * VERIFIED after `dpkg-deb -x` of the uploaded amd64 deb, `python3 tests/stress/tv.py --isolated-xvfb "$target/usr/bin/euthopiar"` passed pairing and remote Search. `tests/stress/tv-lan.sh "$target/opt/Euthopiar"` passed both independent discovery paths and two-way WebSocket control. `EUTHOPIAR_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt scripts/check-linux-package.sh arch "$dir"` using the uploaded x64 .tar.zst and matching manifest entry passed makepkg, pacman installation, runtime check as an unprivileged account and removal with glibc 2.44, mpv 0.42.0 and FFmpeg n9.1.
 
 The [final CI rerun at 6f62132](https://github.com/harshsinghalh/Euthopiar/actions/runs/50335680171) passed Android and all four desktop jobs after the separate recovery workflow was added. Both ordinary staging jobs were skipped on that commit. The retry workflow filled only the Android test draft. The self-hosted physical platform jobs remain BLOCKED_ENV for this run.
+
+## Desktop cache and progressive playback
+
+The desktop adapter shares Android's SmartCachePolicy and preserves its four categories. It manages only the current profile's allowlisted directories. Temporary writes use atomic replacement. Startup, periodic cleanup, individual category clearing and player exit use the same synchronized store. Android sources, Room entities and cloud wire formats are unchanged.
+
+Public home and detail documents and eligible progressive video blocks use a 256-bit AES-GCM key inside the encrypted profile settings. The file path is authenticated and the response expiry is encrypted. Only a direct provider response with explicit freshness can populate the store. No cookies, authorization, Vary, redirected responses or volatile stream lists. The local playback endpoint uses a random path, a loopback bind, bounded work queue, exact host matching, single byte ranges and per-block validators. The native player retains direct access for adaptive media, offline files and unsupported origins. A broken range triggers one direct restart. Native BitTorrent remains unavailable.
+
+### Failures and regressions
+
+* The Kotlin unused-result check rejected a discarded parse result in Transport. Metadata storage now checks that the parsed root is a JSON object. The desktop build passed with the checker and warnings-as-errors enabled.
+* A category clear used to scan unrelated roots. A malformed images directory could block P2P deletion. The clear now visits only the requested category. The regression protects a second category's empty directory and the malformed entry.
+* The first packaged playback test received a direct 200 after HEAD. The HTTP/1.0 fixture closed the connection without a Connection header. A raw socket reproduction returned 502 instead of 206 with `desktop/gradlew -p desktop --max-workers=2 test --tests '*ProgressiveBufferTest.handleHttp10*'`. The validated GET client now allows OkHttp to replace a stale connection while the HEAD probe still has retries disabled. The same fixture received 206 after the fix.
+* `desktop/gradlew -p desktop --max-workers=2 test --tests '*ProgressiveBufferTest' createDistributable` passed all four tests. The native decoder reused encrypted blocks after a second HEAD without another upstream GET. Invalid partial content started one direct playback and left no block behind. Linux software decode also passed the initial three tests with the synthetic Windows YUV4MPEG2 input using `EUTHOPIAR_TEST_VIDEO=/workspace/work/test-win.y4m desktop/gradlew -p desktop --max-workers=2 test --rerun --tests '*ProgressiveBufferTest'`.
+
+### Local checks on Debian 13 x64
+
+Used JBR 21 for Gradle, JBR 25 for the app image, a private 1440×960 Xvfb display and system libmpv. In the commands below, `app=desktop/build/compose/binaries/main/app/Euthopiar/bin/Euthopiar`.
+
+| Command | Result |
+|---|---|
+| `EUTHOPIAR_EXTERNAL_MPV=1 scripts/run-stress-matrix.sh` | VERIFIED 59 passed in 1m 1s. Room 8 identity 05d95d5ec411e58942b2891295424783 matches Android DDL. The 32 seeded file sets cover category order and the 512 MB boundary. Both incomplete and saved downloads survived. |
+| `python3 tests/stress/x11.py --isolated-xvfb "$app"` | VERIFIED public catalog ciphertext, HTTP 206, software decoding, progress at 5125 ms, encrypted playlist, single instance and clean WAL shutdown. |
+| `EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- python3 tests/stress/x11.py --isolated-xvfb "$app" --offline` | VERIFIED download commits and plays after the origin stops with no playback block. MPRIS pause and metadata passed. Progress at 2333 ms. |
+| `python3 tests/stress/profiles.py --isolated-xvfb "$app"` | VERIFIED Kids setup, PIN persistence, locked shortcuts, rejection and successful unlock after restart. |
+| Physical display and power management | BLOCKED_ENV Xvfb has no accelerated GL context and the private bus has no screensaver service. No physical GPU fallback or desktop idle test inferred. The hosted platform lab workflow requires a provisioned desktop host. |
+| Disk pressure | BLOCKED_ENV for a real almost-full filesystem. The low-space unit cases inject free space while operating on real temporary files. |
