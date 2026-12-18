@@ -151,6 +151,11 @@ class Session(val host: DesktopHost, val profileId: String, val paths: AppPaths,
     var needsPassword by mutableStateOf(false)
         private set
     val playerLocator = platform.playerLocator()
+    internal val dlna = Dlna()
+    internal fun canCast(selection: Selection) =
+        unlocked && ready && !gated && !managing && host.current === this && hasPreferences &&
+            playing == null && dlna.active == null && selection.local == null && permitted(selection.item) &&
+            selection.source.castUrl() != null
     var requestedEpisode: com.euthopiar.data.repository.PlaylistItem? = null
     val playlists = Playlists(paths.data.resolve("user_playlists.enc")) { create ->
         if (settings.playlistKey == null && create) {
@@ -282,6 +287,7 @@ class Session(val host: DesktopHost, val profileId: String, val paths: AppPaths,
         if (!closed.compareAndSet(false, true)) return
         downloads.close()
         trackers.close()
+        dlna.close()
         catalog.transport.close()
         catalog.db.close()
         cache.clear(CacheCategory.P2P_TORRENT)

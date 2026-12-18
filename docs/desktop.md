@@ -63,7 +63,15 @@ Linux uses `euthopiar` under XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_CACHE_HOME. 
 
 Keep the data and configuration directories together when backing up a closed profile. Room stores viewing history and the watchlist in a local SQLite database. User playlists use a separate AES-GCM file with a random key protected by the settings vault. Downloads are regular local media files. Cache clearing excludes the download root. Never point a development build at live Android app data.
 
-No inbound discovery firewall exception is needed for the currently implemented local workflow. Browser OAuth uses a temporary loopback listener. Do not open TCP 47831, UDP 5353 or UDP 1900 to the Internet. TV pairing, mDNS and DLNA are pending. Future LAN tests require a trusted private network and scoped local rules.
+Browser OAuth uses a temporary loopback listener. TV Companion pairing and mDNS are pending. Do not open TCP 47831, UDP 5353 or UDP 1900 to the Internet.
+
+## Casting to a DLNA renderer
+
+From a Master or Standard profile open **Details**, then choose **Cast** on a direct stream. Select the private network that connects this computer and the TV. **Find TVs** sends two SSDP requests on that interface. Select a renderer by name and address only if you trust it. DLNA shares the complete link and title with the device, usually over unencrypted HTTP. This can expose tokens embedded in stream URLs. Device names are self-reported. The app cannot verify the identity of a TV.
+
+The playback bar offers Pause, Resume and Stop casting. End a cast before starting another. Closing the session attempts to stop the renderer. If the TV stops responding, use its own remote. An acknowledgement means the TV accepted the command. Playback of the selected container, codec, HLS or DASH manifest depends on the device. The app does not transcode or relay streams. Offline files, loopback links, torrents and sources that need additional HTTP headers are ineligible.
+
+Discovery uses IPv4 on a selected multicast interface. Only same-subnet answers with an explicit device address and a matching control host are eligible. Point-to-point, loopback and link-local interfaces are excluded. For a missing device, check Wi-Fi client isolation, the selected network and VPN routes. On a trusted private profile, Windows Defender Firewall or firewalld must allow outgoing UDP to `239.255.255.250:1900`, replies to the application's ephemeral port and outgoing HTTP to the device's advertised ports. No permanent SSDP listener or public firewall change is required.
 
 ## Build from source
 

@@ -74,10 +74,12 @@ class ProfilesTest {
 
     @Test fun actualRoomProfilesPlaylistsGuestAndPinGate() = runBlocking {
         val selection = Selection(title, null, StreamItem(addonId = "local", addonName = "fixture"))
+        val stream = selection.copy(source = selection.source.copy(url = "https://media.invalid/movie.mp4"))
         val viewing = PlaybackState(4200, 20_000, false, "no", false)
         DesktopHost(Platform.current(), paths).use { host ->
             val owner = host.current
             owner.open(password())
+            assertTrue(owner.canCast(stream))
             owner.catalog.toggle(title)
             owner.catalog.record(selection, viewing)
             owner.playlists.create("Private playlist", title.playlistEntry())
@@ -85,6 +87,7 @@ class ProfilesTest {
             val guest = owner.profiles.save(PRIMARY_ID, null, ProfileDraft("Visitor", GUEST, "default8"))
             owner.lock()
             assertFalse(owner.canManage)
+            assertFalse(owner.canCast(stream))
             assertFalse(host.enter(owner, PRIMARY_ID, "1234"))
             assertTrue(host.enter(owner, "cinema_user", ""))
             val cinema = host.current
@@ -101,6 +104,7 @@ class ProfilesTest {
             cinema.lock()
             assertTrue(host.enter(cinema, guest, ""))
             val visitor = host.current
+            assertFalse(visitor.canCast(stream))
             visitor.catalog.record(selection, viewing)
             assertEquals(0L, visitor.catalog.resume(selection))
             val key = PlaybackHistoryEntity.buildId(title.provider, title.id, profileId = guest)
@@ -178,6 +182,8 @@ class ProfilesTest {
                 assertTrue(host.enter(owner, id, ""))
                 val child = host.current
                 assertFalse(child.hasPreferences)
+                assertFalse(child.canCast(Selection(title, null, StreamItem(addonId = "fixture",
+                    addonName = "fixture", url = "https://media.invalid/movie.mp4"))))
                 assertEquals(1, child.addons.size)
                 for (query in listOf("", "movie")) {
                     val results = child.catalog.rows(child.addons, query).flatMap { it.items }

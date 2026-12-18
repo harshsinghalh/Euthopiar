@@ -58,6 +58,7 @@ fun Browser(s: Session) {
             if (s.unlocked) ProfileButton(s)
         }
         if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
+        if (s.unlocked && s.hasPreferences) CastBar(s)
         s.warning?.let { message ->
             Row(Modifier.fillMaxWidth().background(SurfaceMid).padding(horizontal = 32.dp),
                 verticalAlignment = Alignment.CenterVertically) {

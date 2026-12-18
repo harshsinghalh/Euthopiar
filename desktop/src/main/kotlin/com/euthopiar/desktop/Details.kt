@@ -39,6 +39,8 @@ fun Details(s: Session, item: MediaItem) {
     var detail by remember(item) { mutableStateOf<MediaDetail?>(null) }
     var episode by remember(item) { mutableStateOf<EpisodeItem?>(null) }
     var streams by remember(item) { mutableStateOf<List<StreamItem>>(emptyList()) }
+    var casting by remember(item) { mutableStateOf<Selection?>(null) }
+    casting?.let { CastPicker(s, it) { casting = null } }
     var season by remember(item) { mutableStateOf(1) }
     var loaded by remember(item) { mutableStateOf(false) }
     var fetching by remember(item) { mutableStateOf(false) }
@@ -142,7 +144,11 @@ fun Details(s: Session, item: MediaItem) {
                     Icon(LucideIcons.Play, "Play")
                     Text(listOfNotNull(source.addonName, source.streamLabel, source.quality, source.container.name)
                         .joinToString("   ·   "), Modifier.weight(1f).padding(start = 18.dp))
-                    if (players.isNotEmpty()) ExternalMenu(s, players, Selection(item, episode, source))
+                    val selection = Selection(item, episode, source)
+                    if (s.canCast(selection)) {
+                        TextButton({ casting = selection }, enabled = !s.busy) { Text("Cast") }
+                    }
+                    if (players.isNotEmpty()) ExternalMenu(s, players, selection)
                     if (!s.profile.guest && source.downloadable()) TextButton({
                         scope.launch { s.task("Could not add this download.") { s.downloads.add(Selection(item, episode, source)) } }
                     }) { Text("Download") }
