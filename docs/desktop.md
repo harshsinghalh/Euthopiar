@@ -24,6 +24,26 @@ On Linux the application tries libmpv.so.2 first. It can load libmpv.so.1 on Ubu
 
 For offline titles, install the language fonts you need. On Debian or Ubuntu the recommended packages are `fonts-noto-core`, `fonts-noto-cjk` and `fonts-noto-color-emoji`. The [font check](font-verification.md) lists the tested samples.
 
+### Windows playback for a development build
+
+Use a runtime you trust. To reproduce the hosted tests, choose the archive that matches **the installed app's architecture**. These downloads come directly from the third-party mpv-winbuild project. The Windows packages contain no libmpv DLL.
+
+| Package | Archive used by CI | SHA-256 of libmpv-2.dll |
+|---|---|---|
+| x64 | [x86_64 mpv development archive](https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-17-af46702b05/mpv-dev-lgpl-x86_64-20261217-git-af46702b05.7z) | `47e91ba3beb236414e1567e6c87d4f99b664ec1de9823f837fbdf90e197df0dc` |
+| ARM64 | [aarch64 mpv development archive](https://github.com/zhongfly/mpv-winbuild/releases/download/2026-12-17-af46702b05/mpv-dev-lgpl-aarch64-20261217-git-af46702b05.7z) | `201593cdfd0934d81e6e31269990fd3233c75c640f9a28319e6b690ee2a70b59` |
+
+1. Compare the archive hash with the [Windows build inventory](licensing-and-codecs.md#windows-native-test-inventory) using `Get-FileHash -Algorithm SHA256 -LiteralPath .\archive.7z` with the downloaded filename.
+2. Extract only `libmpv-2.dll` into an empty per-user folder. Verify its hash against the table before using it. If either hash differs, discard that download.
+3. Set the user variable `EUTHOPIAR_MPV_DIR` to the absolute path of that folder. With a portable installation you can place the verified DLL beside the executable. Open a fresh terminal in the application folder and check the media and database libraries without opening a profile.
+
+```powershell
+$probe = Start-Process -FilePath .\Euthopiar.exe -ArgumentList '--check-runtime' -Wait -PassThru
+$probe.ExitCode
+```
+
+Exit 0 confirms initialization. Exit 2 indicates a library load failure and exit 3 an initialization failure. Check the architecture and path before trying again. The two pinned DLLs also require a matching Vulkan loader, even for software decoding. If it is missing, use the graphics vendor’s driver or a supported Vulkan runtime. Avoid downloading individual system DLLs. Remove the user variable and the external runtime folder when you stop using them.
+
 ## First use
 
 1. Unlock the system vault. Without Secret Service on Linux, choose a passphrase of at least 12 characters. Losing the passphrase or the account key can make settings and playlists unrecoverable.
@@ -116,4 +136,12 @@ The Android wrapper still builds from the repository root. The GitHub workflow s
 
 ## Staging Android regression builds
 
+When a commit with the `[desktop-draft] ` prefix changes the Android build inputs, CI also creates a separate unpublished Android test draft for that exact revision. Desktop-only follow-ups keep the earlier Android reference. No signing keys are stored in the repository.
+
 The Android job checks the signatures, rejects a leaked test ID and uploads the two build variants and their checksums to the workflow. To stage the pair on the fork, prepare an empty draft marked as a prerelease with tag `android-check-<first seven characters of the mobile revision>` targeting the full source commit. The mobile revision comes from `git log -1 --format=%H -- app core gradle gradle.properties gradlew build.gradle.kts settings.gradle.kts`. A push to `desktop-conversion` whose subject starts with `[android-draft] ` runs the upload after the Android job passes. The job rejects a public release, a mismatched target or a nonempty draft. This path never publishes a release.
+
+## Retrying failed uploads
+
+If the checked installers already exist as Actions artifacts but the staging job failed to create a release, the maintainer can prepare an **empty draft prerelease** on the fork. Use the complete tested commit SHA as its target. Android uses the tag above. Desktop uses `desktop-dev-<desktop workflow run ID>`. Include the disclaimer and mark the draft as a development build.
+
+A push on the desktop-conversion branch with subject `[stage-verified] <Android run ID> <desktop run ID>` retries the transfer. Use a single hyphen in either position to leave that platform alone. Both IDs come from the original desktop-release.yml workflow. The job checks repository, branch, commit ancestry, source jobs, failed staging job, draft state, package names and SHA-256 manifests before uploading. A missing artifact, partial upload, different source commit or published release stops this path. It never overwrites or publishes assets.

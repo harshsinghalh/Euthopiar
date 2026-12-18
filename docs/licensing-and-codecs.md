@@ -148,3 +148,13 @@ The following lines are the extracted mpv and companion FFmpeg build flags.
 ## Linux media controls
 
 The MPRIS adapter uses dbus-java 5.2.2 under the MIT licence. Its Linux transport uses junixsocket 2.10.1 under Apache 2.0. The staging audit checks the retained JNI library for executable stack, missing dependencies and development RPATHs. See [dbus-java](../LICENSES/dbus-java-MIT.txt), [junixsocket](../LICENSES/junixsocket.txt) and the [Apache licence text](../LICENSES/AndroidX-Apache-2.0.txt). The native socket transport is Linux-only.
+
+## Windows runtime preflight
+
+The PE import tables of the two pinned files above list `vulkan-1.dll` as a direct dependency. Windows loads it before mpv can select a hardware decoder or fall back to FFmpeg. A machine without the matching Vulkan loader can fail the native check even if all codecs would run on its CPU. Use the vendor driver or an appropriate supported runtime. Both DLLs also import the Windows Universal CRT API sets. The x64 file imports OpenGL32.dll.
+
+The x64 file (machine 0x8664) has 47 imports and the ARM64 file (0xaa64) has 46 imported modules. The x64 list was checked with `objdump -p`. The installed GNU objdump lacked ARM64 PE support, so the COFF header, section map and PE32+ import directory were read directly from both files. Both DLL digests matched the pinned values. The hosted Windows tests check the complete load on their two runners. These checks do not establish the availability of the Vulkan loader on all supported Windows hosts or authorize redistribution.
+
+## TV Companion libraries
+
+The desktop module adds JmDNS 3.6.5, ZXing core 3.5.4 and Ktor Server CIO and WebSockets 3.6.3. See [the packaged license summary](../LICENSES/TV-Companion.txt) and the Apache License 2.0 text in LICENSES. Tests use generated pairing material and local services. No preconfigured device, addon, token or media file is required.

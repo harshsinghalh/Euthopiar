@@ -1,0 +1,35 @@
+name: Retry verified draft uploads
+on:
+  push:
+    branches: [desktop-conversion]
+
+permissions:
+  contents: read
+
+jobs:
+  recover:
+    if: startsWith(github.event.head_commit.message, '[stage-verified] ')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: recover-euthopiar-drafts
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify original build jobs, empty drafts and checksums before uploading
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUBJECT: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          read -r marker android desktop extra <<< "$SUBJECT"
+          [[ "$marker" == '[stage-verified]' && -z "$extra" ]]
+          [[ "$android" =~ ^(-|[0-9]+)$ && "$desktop" =~ ^(-|[0-9]+)$ ]]
+          [[ "$android" != - || "$desktop" != - ]]
+          if [[ "$android" != - ]]; then scripts/stage-verified.sh android "$android"; fi
+          if [[ "$desktop" != - ]]; then scripts/stage-verified.sh desktop "$desktop"; fi
