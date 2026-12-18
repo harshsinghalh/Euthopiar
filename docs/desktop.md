@@ -63,7 +63,19 @@ Linux uses `euthopiar` under XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_CACHE_HOME. 
 
 Keep the data and configuration directories together when backing up a closed profile. Room stores viewing history and the watchlist in a local SQLite database. User playlists use a separate AES-GCM file with a random key protected by the settings vault. Downloads are regular local media files. Cache clearing excludes the download root. Never point a development build at live Android app data.
 
-Browser OAuth uses a temporary loopback listener. TV Companion pairing and mDNS are pending. Do not open TCP 47831, UDP 5353 or UDP 1900 to the Internet.
+Browser OAuth uses a temporary loopback listener.
+
+## TV Companion
+
+Use a trusted private IPv4 network. The Android TV protocol uses unencrypted HTTP and WebSockets. A device on the network could read commands, pairing tokens, stream headers or shared keys. Keep TCP 47831, UDP 5353 (mDNS), UDP 47832 (discovery fallback) and UDP 1900 (DLNA) off the public Internet. On Windows allow the app only on a private network. On Linux restrict any firewall exception to the intended local subnet and interface.
+
+* Open the TV icon next to Euthopiar and choose **Remote**. Use **Find a TV on the network** and select the adapter, or type the TV's private IPv4 address. Use its six-digit PIN. A pairing link or a saved pairing QR image fills both fields. Delete QR captures after use.
+* The D-pad, touchpad, playback buttons and keyboard act on the paired device. **Disconnect** keeps the encrypted pairing without automatic reconnection. **Forget TV** removes it locally. Revoke the controller on the receiver to invalidate the token.
+* **Play on TV** from Details lets the TV find a stream. Sending an individual source or selecting **Continue on TV** in the player can share a direct URL, its headers and a subtitle. A desktop-only URL is removed so the TV can resolve the title with its own addons. Acceptance confirms delivery. Check playback on the TV.
+* In **Share setup**, the Master chooses whether to include addon and repository addresses. Selecting a Debrid provider sends **all stored Debrid keys** with the selected provider marked active. These choices start off. Desktop saves repository addresses for sharing. Executing Nuvio JavaScript on desktop is still pending.
+* To control this desktop from a phone, the Master opens **Receive**, selects a private adapter and starts the receiver. Show the phone the QR or PIN and close the panel for remote control. PINs expire after five minutes and rotate on success. Remote typing targets Search. An incoming handoff stays in the current unlocked profile. Allow setup import explicitly for each transfer. Stop the receiver to close the listener and discovery services. Starting the desktop app alone never opens the receiver.
+
+The automated tests use loopback peers. Interoperability with a physical TV and real LAN discovery still need verification.
 
 ## Casting to a DLNA renderer
 

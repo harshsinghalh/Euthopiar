@@ -7,6 +7,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.WindowPlacement
@@ -46,6 +48,7 @@ class DesktopHost(val platform: Platform, private val root: AppPaths) : AutoClos
         if (from.profileId == id && !from.profile.guest) {
             if (!from.ready) from.restore()
             from.gated = false
+            from.tv.restore()
             return true
         }
         val next = withContext(NonCancellable + Dispatchers.IO) { create(id) }
@@ -60,6 +63,7 @@ class DesktopHost(val platform: Platform, private val root: AppPaths) : AutoClos
         withContext(NonCancellable) {
             next.exiting = from.exiting
             current = next
+            next.tv.restore()
             withContext(Dispatchers.IO) { from.close() }
         }
         return true
@@ -90,6 +94,8 @@ class Session(val host: DesktopHost, val profileId: String, val paths: AppPaths,
         page = Page.Home
         managing = false
         gated = true
+        tv.suspendLink()
+        shutdownReceiver()
     }
 
     fun manage() {
@@ -152,6 +158,34 @@ class Session(val host: DesktopHost, val profileId: String, val paths: AppPaths,
         private set
     val playerLocator = platform.playerLocator()
     internal val dlna = Dlna()
+    internal val tv = TvClient(this)
+    internal var receiver by mutableStateOf<TvServer?>(null)
+    internal var allowTvConfig by mutableStateOf(false)
+    internal var remoteDialog by mutableStateOf(false)
+    internal var tvPlayback: PlaybackState? = null
+    internal var tvHandoff by mutableStateOf<com.euthopiar.data.tv.TvHandoffPayload?>(null)
+    internal fun showRemote(value: com.euthopiar.data.tv.TvHandoffPayload? = null) {
+        if (!tvAllowed || busy || managing) return
+        tvHandoff = value
+        remoteDialog = true
+    }
+    internal fun hideRemote() {
+        remoteDialog = false
+        tvHandoff = null
+    }
+    internal var remoteSearch by mutableStateOf<String?>(null)
+    internal var moveRemoteFocus: ((String) -> Boolean)? = null
+    internal val remoteChanges = Mutex()
+    private var closingReceiver: Thread? = null
+    private fun shutdownReceiver() {
+        hideRemote()
+        allowTvConfig = false
+        val server = receiver ?: return
+        receiver = null
+        closingReceiver = Thread.startVirtualThread { server.close() }
+    }
+    internal val tvAllowed get() = ready && unlocked && !gated && !exiting && hasPreferences &&
+        host.current === this && !closed.get()
     internal fun canCast(selection: Selection) =
         unlocked && ready && !gated && !managing && host.current === this && hasPreferences &&
             playing == null && dlna.active == null && selection.local == null && permitted(selection.item) &&
@@ -211,7 +245,10 @@ class Session(val host: DesktopHost, val profileId: String, val paths: AppPaths,
             needsPassword = false
             gated = true
             unlocked = true
-        } else restore()
+        } else {
+            restore()
+            tv.restore()
+        }
     }
 
     internal suspend fun restore() {
@@ -266,6 +303,10 @@ class Session(val host: DesktopHost, val profileId: String, val paths: AppPaths,
         addons = addons.filterNot { it.manifestUrl == url }
     }
 
+    internal fun acceptImported(installed: List<ManagedAddon>) {
+        addons = (addons + installed).distinctBy { it.manifestUrl }.filter { it.manifestUrl in settings.addons }
+    }
+
     fun back() {
         when {
             gated || busy -> return
@@ -285,6 +326,9 @@ class Session(val host: DesktopHost, val profileId: String, val paths: AppPaths,
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        tv.close()
+        shutdownReceiver()
+        closingReceiver?.join()
         downloads.close()
         trackers.close()
         dlna.close()
@@ -373,7 +417,37 @@ private fun runDesktop(host: DesktopHost) = application(exitProcessOnExit = fals
         ) {
             Surface(Modifier.fillMaxSize(), color = Background) {
                 key(session) {
+                    val focus = LocalFocusManager.current
+                    DisposableEffect(session, focus) {
+                        session.moveRemoteFocus = { direction ->
+                            when (direction) {
+                                "dpad_up" -> focus.moveFocus(FocusDirection.Up)
+                                "dpad_down" -> focus.moveFocus(FocusDirection.Down)
+                                "dpad_left" -> focus.moveFocus(FocusDirection.Left)
+                                "dpad_right" -> focus.moveFocus(FocusDirection.Right)
+                                else -> {
+                                    val owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner
+                                    val app = owner?.let { javax.swing.SwingUtilities.getWindowAncestor(it) }
+                                    if (owner == null || app !is java.awt.Frame || app.title != "Euthopiar" || !app.isActive) false
+                                    else {
+                                        for (type in listOf(java.awt.event.KeyEvent.KEY_PRESSED, java.awt.event.KeyEvent.KEY_RELEASED)) {
+                                            owner.dispatchEvent(java.awt.event.KeyEvent(owner, type, System.currentTimeMillis(),
+                                                0, java.awt.event.KeyEvent.VK_ENTER, '\n'))
+                                        }
+                                        true
+                                    }
+                                }
+                            }
+                        }
+                        onDispose { session.moveRemoteFocus = null }
+                    }
                     val selection = session.playing
+                    if (session.remoteDialog && session.tvAllowed) {
+                        TvPanel(session, session.tvHandoff, session::hideRemote) {
+                            if (selection != null) session.commands.trySend(Adjust(Parameter.Paused, 1.0))
+                            else session.warning = "TV accepted the handoff. Check the remote for playback status."
+                        }
+                    }
                     when {
                         session.gated || session.managing -> ProfileStudio(session)
                         selection != null -> Player(session, selection, fullscreen)

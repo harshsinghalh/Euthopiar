@@ -35,6 +35,10 @@ dependencies {
     if (System.getProperty("os.name") == "Linux") runtimeOnly(libs.desktop.dbusTransport)
     implementation(libs.desktop.jnaplatform)
     implementation(libs.desktop.bc)
+    implementation(libs.desktop.mdns)
+    implementation(libs.desktop.qr)
+    implementation(libs.desktop.cio)
+    implementation(libs.desktop.ws)
     testImplementation(kotlin("test-junit"))
 }
 val needsWindowsArmSqlite = System.getProperty("os.name").startsWith("Windows") &&

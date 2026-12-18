@@ -92,7 +92,7 @@ fun Details(s: Session, item: MediaItem) {
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Box {
-                Hero(s, item, media)
+                Hero(s, item, media, episode)
                 IconButton(s::back, Modifier.padding(22.dp).background(SurfaceMid, ShapeFull)) {
                     Icon(LucideIcons.ArrowBack, "Back")
                 }
@@ -145,6 +145,13 @@ fun Details(s: Session, item: MediaItem) {
                     Text(listOfNotNull(source.addonName, source.streamLabel, source.quality, source.container.name)
                         .joinToString("   ·   "), Modifier.weight(1f).padding(start = 18.dp))
                     val selection = Selection(item, episode, source)
+                    if (s.tvAllowed && s.settings.pairedTv != null) {
+                        IconButton({
+                            scope.launch {
+                                s.prepareDetailsHandoff(item, selection.episode, source)
+                            }
+                        }) { Icon(LucideIcons.Tv, "Send this source to TV") }
+                    }
                     if (s.canCast(selection)) {
                         TextButton({ casting = selection }, enabled = !s.busy) { Text("Cast") }
                     }
@@ -155,7 +162,7 @@ fun Details(s: Session, item: MediaItem) {
                 }
             }
             val key = s.settings.debrid[DebridProviderType.REAL_DEBRID]
-            if (key != null) {
+            if (key != null && s.settings.importedDebridEnabled) {
                 TextButton({
                     scope.launch {
                         s.task("Real-Debrid could not resolve this link.") {
@@ -211,7 +218,7 @@ private fun Integrations(s: Session) {
                         s.task("Could not verify the account or save its key.") {
                             val value = apiKey.text.toString().trim()
                             check(s.debrid.verifyAccount(provider, value).getOrThrow().provider.isNotBlank())
-                            s.update { it.copy(debrid = it.debrid + (provider to value)) }
+                            s.update { it.copy(debrid = it.debrid + (provider to value), importedDebridEnabled = true) }
                             apiKey.clearText()
                         }
                     }

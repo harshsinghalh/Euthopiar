@@ -42,6 +42,9 @@ fun Browser(s: Session) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("EUTHOPIAR", fontWeight = FontWeight.Bold, letterSpacing = 4.sp, fontSize = 18.sp)
+            if (s.tvAllowed) IconButton({ s.showRemote() }, enabled = !s.busy) {
+                Icon(LucideIcons.Tv, "TV Companion", tint = if (s.receiver != null) Accent else TextSecondary)
+            }
             Spacer(Modifier.weight(1f))
             for (page in Page.entries) {
                 if (s.unlocked && ((page == Page.Settings && !s.hasPreferences) ||
@@ -91,6 +94,15 @@ private fun Discover(s: Session) {
     var rows by remember { mutableStateOf<List<Shelf>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     val search = s.page == Page.Search
+    LaunchedEffect(search, s.remoteSearch) {
+        if (search) s.remoteSearch?.let { query = it; s.remoteSearch = null }
+    }
+    DisposableEffect(search, s.receiver) {
+        val receiver = s.receiver
+        if (search) receiver?.now?.value = com.euthopiar.data.tv.TvNowPlayingState(
+            activeInputFocused = true, currentInputHint = "Search titles")
+        onDispose { if (search) receiver?.now?.value = com.euthopiar.data.tv.TvNowPlayingState() }
+    }
     val filter = if (search) query.trim() else ""
     LaunchedEffect(filter, search, s.addons) {
         loading = true
@@ -214,7 +226,7 @@ private fun ShelfRow(s: Session, shelf: Shelf, progress: Map<String, Float> = em
 }
 
 @Composable
-fun Hero(s: Session, item: MediaItem, detail: MediaDetail? = null) {
+fun Hero(s: Session, item: MediaItem, detail: MediaDetail? = null, episode: EpisodeItem? = null) {
     val scope = rememberCoroutineScope()
     val saved by remember(item.id) { s.catalog.db.watchlistDao().isWatchlisted(item.id, s.profileId) }.collectAsState(false)
     Box(Modifier.fillMaxWidth().height(386.dp)) {
@@ -243,6 +255,13 @@ fun Hero(s: Session, item: MediaItem, detail: MediaDetail? = null) {
                     Text(if (saved) "Saved" else "Watchlist", Modifier.padding(start = 8.dp))
                 }
                 PlaylistMenu(s, item.playlistEntry(), item)
+                if (s.tvAllowed && s.selected != null) {
+                    OutlinedButton({
+                        scope.launch {
+                            s.prepareDetailsHandoff(item, episode, null)
+                        }
+                    }) { Text("Play on TV") }
+                }
             }
         }
     }

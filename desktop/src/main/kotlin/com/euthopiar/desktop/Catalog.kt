@@ -15,6 +15,12 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class Settings(
+    val pairedTv: TvLink? = null,
+    val tvRepositories: List<String> = emptyList(),
+    val receiverId: String? = null,
+    val tvControllers: List<TvController> = emptyList(),
+    val importedDebridEnabled: Boolean = true,
+    val tvProvider: com.euthopiar.core.debrid.DebridProviderType? = null,
     val addons: List<String> = emptyList(),
     val downloads: List<Transfer> = emptyList(),
     val classifications: Map<String, String> = emptyMap(),
@@ -31,7 +37,7 @@ data class Settings(
 
 data class Shelf(val name: String, val items: List<MediaItem>)
 data class Selection(val item: MediaItem, val episode: EpisodeItem?, val source: StreamItem, val local: java.nio.file.Path? = null,
-    val episodes: List<EpisodeItem> = emptyList()) {
+    val episodes: List<EpisodeItem> = emptyList(), val startMs: Long? = null) {
     fun neighbor(offset: Int): EpisodeItem? {
         val index = episodes.indexOf(episode ?: return null)
         return if (index < 0) null else episodes.getOrNull(index + offset)
@@ -153,6 +159,10 @@ class Catalog(val transport: Transport, val db: AppDatabase, private val profile
     private fun Selection.historyId() = PlaybackHistoryEntity.buildId(
         item.provider, item.id, episode?.seasonNumber, episode?.episodeNumber, profile.id
     )
+
+    suspend fun tvProgress(item: MediaItem, episode: EpisodeItem?) = db.playbackHistoryDao().getProgress(
+        PlaybackHistoryEntity.buildId(item.provider, item.id, episode?.seasonNumber, episode?.episodeNumber, profile.id)
+    )?.takeUnless { it.isCompleted }
 
     suspend fun resume(selection: Selection) = if (profile.guest) 0L else db.playbackHistoryDao().getProgress(selection.historyId())
         ?.takeUnless { it.isCompleted }?.currentPositionMs ?: 0L

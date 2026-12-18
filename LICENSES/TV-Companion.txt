@@ -1,0 +1,9 @@
+TV Companion dependencies
+
+JmDNS 3.6.5, https://github.com/jmdns/jmdns
+ZXing core 3.5.4, https://github.com/zxing/zxing
+Ktor Server CIO and WebSockets 3.6.3, https://github.com/ktorio/ktor
+
+Distributed under the Apache License, Version 2.0. See the accompanying
+AndroidX-Apache-2.0.txt for the full license. The original JARs retain
+their upstream license and notice resources.

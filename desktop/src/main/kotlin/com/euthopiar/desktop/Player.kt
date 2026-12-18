@@ -10,6 +10,7 @@ import androidx.compose.ui.awt.SwingPanel
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.euthopiar.data.cache.CacheCategory
+import com.euthopiar.data.tv.TvNowPlayingState
 import com.euthopiar.ui.icons.LucideIcons
 import com.sun.jna.Native
 import java.awt.Canvas
@@ -26,7 +27,7 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
         try {
             withTimeout(5000) { while (!canvas.isDisplayable) delay(25) }
             val handle = Native.getComponentID(canvas)
-            val start = s.catalog.resume(selection)
+            val start = selection.startMs ?: s.catalog.resume(selection)
             withContext(Dispatchers.IO) {
                 val source = selection.source
                 s.platform.mediaEngine(handle).use { engine ->
@@ -53,7 +54,7 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
                                         ?: streams.firstOrNull { it.addonId == source.addonId } ?: streams.firstOrNull()
                                     if (match == null) {
                                         s.warning = "No direct sources for this episode. Check your addons."
-                                    } else next = selection.copy(episode = episode, source = match)
+                                    } else next = selection.copy(episode = episode, source = match, startMs = null)
                                     break
                                 }
                                 null -> Unit
@@ -65,6 +66,11 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
                                 s.trackers.send(selection, state, if (state.paused) "pause" else "start")
                             }
                             current = state
+                            s.tvPlayback = state
+                            s.receiver?.now?.value = TvNowPlayingState(!state.paused && !state.finished,
+                                selection.item.id, selection.item.title, selection.episode?.title,
+                                selection.episode?.seasonNumber, selection.episode?.episodeNumber,
+                                state.positionMs, state.durationMs, remoteLink(selection.item.posterUrl))
                             if (state.finished) break
                             if (++tick % 50 == 0) s.catalog.record(selection, state)
                             delay(100)
@@ -95,7 +101,10 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
                 System.err.println("event=player_cleanup_failed cause=${failure.javaClass.simpleName}")
                 s.warning = "Playback ended, but progress or cache cleanup failed."
             } finally {
+                s.tvPlayback = null
+                s.receiver?.now?.value = TvNowPlayingState()
                 val resume = !s.exiting && !s.stopping
+                s.hideRemote()
                 s.stopping = false
                 while (s.commands.tryReceive().isSuccess) {
                     System.err.println("event=discard_stale_playback_command")
@@ -123,6 +132,10 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
             if (selection.neighbor(1) != null) {
                 TextButton({ s.commands.trySend(Navigate.Next) }) { Text("Next episode") }
             }
+            if (s.tvAllowed) IconButton({
+                s.prepareHandoff(selection.item, selection.episode, selection.source.takeIf { selection.local == null },
+                    current?.positionMs ?: 0, current?.durationMs ?: 0)
+            }) { Icon(LucideIcons.Tv, "Continue on TV") }
             IconButton(fullscreen) { Icon(LucideIcons.Fullscreen, "Fullscreen") }
         }
     }

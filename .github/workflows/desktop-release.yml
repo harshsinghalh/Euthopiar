@@ -75,7 +75,8 @@ jobs:
     needs: android
     if: >-
       success() && github.event_name == 'push' && github.ref == 'refs/heads/desktop-conversion' &&
-      startsWith(github.event.head_commit.message, '[android-draft] ')
+      (startsWith(github.event.head_commit.message, '[android-draft] ') ||
+       (startsWith(github.event.head_commit.message, '[desktop-draft] ') && needs.android.outputs.revision == github.sha))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -85,18 +86,29 @@ jobs:
         with:
           name: android-regression-builds
           path: verified
-      - name: Fill an existing empty Android test draft for this exact source revision
+      - name: Stage Android checks for the matching source revision
         env:
           GH_TOKEN: ${{ github.token }}
           REVISION: ${{ needs.android.outputs.revision }}
+          CREATE_DRAFT: ${{ startsWith(github.event.head_commit.message, '[desktop-draft] ') }}
         working-directory: verified
         run: |
           set -euo pipefail
           [[ "$REVISION" =~ ^[a-f0-9]{40}$ ]]
           tag="android-check-${REVISION:0:7}"
+          sha256sum --check SHA256SUMS.txt
+          if [[ "$CREATE_DRAFT" == true && "$REVISION" == "$GITHUB_SHA" ]]; then
+            cat > "$RUNNER_TEMP/android-notes" <<'NOTES'
+          **Android regression builds for isolated testing only.** Both APKs use development signing keys. Production service credentials and release signatures are absent. Check SHA256SUMS.txt before installing on a dedicated test device.
+
+          Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user.
+          NOTES
+            printf '\n[Build and test results](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$RUNNER_TEMP/android-notes"
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --draft --prerelease --target "$REVISION" \
+              --title "Euthopiar 1.9.2 Android regression builds ${REVISION:0:7}" --notes-file "$RUNNER_TEMP/android-notes"
+          fi
           gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,targetCommitish,assets |
             jq -e --arg rev "$REVISION" '.isDraft and .isPrerelease and .targetCommitish == $rev and (.assets | length == 0)'
-          sha256sum --check SHA256SUMS.txt
           gh release upload "$tag" -R "$GITHUB_REPOSITORY" SHA256SUMS.txt "Euthopiar-1.9.2-${REVISION:0:7}-"{debug,minified}.apk
 
   desktop:
@@ -130,6 +142,7 @@ jobs:
           dpkg-deb -x desktop/build/packages/*/*.deb "$RUNNER_TEMP/installed"
           xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/installed/usr/bin/euthopiar"
           xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/profiles.py --isolated-xvfb "$RUNNER_TEMP/installed/usr/bin/euthopiar"
+          xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/tv.py --isolated-xvfb "$RUNNER_TEMP/installed/usr/bin/euthopiar"
           appimage=$(realpath desktop/build/packages/*/*.AppImage)
           (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract)
           EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/squashfs-root/AppRun" --offline
