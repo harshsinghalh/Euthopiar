@@ -184,3 +184,33 @@ The inherited label color made a filled Done button unreadable. Filled profile a
 * `EUTHOPIAR_EXTERNAL_MPV=1 scripts/run-stress-matrix.sh` passed all 41 tests twice in 30s and 33s on Linux x64. The second run also checked octal and hexadecimal loopback aliases, Guest and Kids restrictions, and the locked profile state. Both runs matched Room 8 identity 05d95d5ec411e58942b2891295424783.
 * Manual integration check on a dedicated 1440×960 Xvfb display with a copy of the HTTP fixture and an additional header-free DASH URL on media.invalid. Cast appeared for the direct source and stayed hidden for the authenticated loopback file. The dialog displayed two interfaces and required a selection before enabling Find TVs. Cancel returned to Details. The app exited normally. No traffic was sent to external TVs.
 * BLOCKED_ENV for a physical DLNA renderer, tested firewall configurations, VPN routing and playback on actual TV decoder hardware. The automated socket tests cover command delivery and error handling. They cannot confirm what a TV displays.
+
+## Combined profile and casting build 3ca5d6d
+
+The [hosted run](https://github.com/harshsinghalh/Euthopiar/actions/runs/50240080129) passed Android, both Linux and both Windows package jobs and the desktop draft step. The optional physical lab jobs did not run. The [unpublished desktop draft](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-882872eaef0438918c1e) targets 3ca5d6d. It supersedes the separate profile checkpoint at 5a940c1. No Android input changed since the [Android regression draft](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-804e5cec4ad4fbb4e61d) at a342e00. Both APKs are development-signed.
+
+| Environment | Observed results |
+|---|---|
+| Linux x64 and ARM64 | 41 tests passed on each, no skips. Online playback advanced 5666 and 5500 ms. Offline playback advanced 2375 and 2250 ms respectively. Both passed the Xvfb avatar, profile store, PIN and restart checks. |
+| Additional x64 installation checks | Ubuntu 22.04 deb installation, offline playback for 2291 ms and removal passed. Fedora 45 RPM installation, verification, SQLite and media initialization and removal passed. |
+| Windows Server 2025 x64 and Windows 11 ARM64 | 37 tests passed on each, including unicast discovery and AVTransport on loopback. Each skipped four checks for Linux multicast, the Linux mpv executable, MPRIS and FFmpeg adaptive fixtures. Both passed per-user MSI installation, native initialization and removal. Physical display, EXE installation and native Windows TV multicast remain BLOCKED_ENV. |
+| Android | Core and app Gradle builds and APK checks succeeded with caches enabled. The two signatures passed v2 verification. Prior clean-directory test counts are recorded separately. |
+| GitHub downloads | Downloaded the 18 desktop assets totalling 1,267,756,823 bytes and the three Android assets totalling 94,912,810 bytes. SHA-256 matched for every file, including both checksum manifests. The two ZIPs and two tar.gz archives contained the expected PE or ELF launch architecture, JBR 25.0.5.1 with java.xml, the portable marker, eight WebP avatars and profile and DLNA classes. |
+
+### Additional Linux x64 checks
+
+* `APPIMAGE=1 EUTHOPIAR_EXTERNAL_MPV=1 scripts/build-linux.sh` passed native and checksum checks for four formats. `EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- python3 tests/stress/x11.py --isolated-xvfb "$inst/squashfs-root/AppRun" --offline` passed with 2291 ms progress in the extracted AppImage.
+* `EUTHOPIAR_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt scripts/check-linux-package.sh debian` passed on Bookworm with mpv 0.35.1, FFmpeg 5.1.9 and 2333 ms of offline playback. Running the same command with `arch` passed makepkg, installation, non-root runtime and removal with glibc 2.44, mpv 0.42.0 and FFmpeg n9.1. Both used SQLite 3.50.1.
+* Repeated `python3 tests/stress/profiles.py --isolated-xvfb "$inst/usr/bin/euthopiar"` and `EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- python3 tests/stress/x11.py --isolated-xvfb "$inst/usr/bin/euthopiar" --offline` on the **downloaded** amd64 deb after extracting it with dpkg-deb. Both passed. Offline playback advanced 2333 ms. This used a private Xvfb display with software fallback.
+* Repeated the restart scenario with an adapted copy of the UI driver under a non-root account on Debian 12. Used the private bus and unlocked GNOME Keyring from [keyring verification](keyring-verification.md) with the installed deb. Checked changes through secret-tool instead of the encrypted file. The profile appeared in the keyring, the 0600 marker contained no profile name and no passphrase file was created. Wrong PIN and Master unlock passed after restart.
+* Extended the local Xvfb run by 12 round trips from Cinema to Junior and back. Checked the avatar after each transition. Sampled /proc/PID/fd and /proc/PID/task after each round. Descriptors stayed at 91 and threads ranged from 45 to 47 before returning to 45. The application exited normally. This is a short observation on one host.
+* Stopped a redundant Fedora-native recompilation while DNF was fetching selinux-policy-targeted from a slow mirror. This optional container exited 137 after an explicit stop and produced no RPM. The [actual RPM test](https://github.com/harshsinghalh/Euthopiar/actions/runs/50240080129/job/154950324499) completed successfully on Fedora 45 using the package built for the draft. The older [profile-only workflow](https://github.com/harshsinghalh/Euthopiar/actions/runs/50238543839) was still on its independent Fedora step when these notes were written.
+
+### Verify the draft files
+
+Use separate directories for the desktop and Android releases. Downloaded each asset with `gh api -H 'Accept: application/octet-stream' repos/harshsinghalh/Euthopiar/releases/assets/$asset_id` and checked its length and hash against the release metadata. With the original asset filenames, `sha256sum -c SHA256SUMS.txt` returned OK for all 17 desktop entries and both Android entries. Android SDK build tools 34.0.0 `apksigner verify --verbose` also confirmed the v2 signatures of the downloaded APKs.
+
+| SHA256SUMS.txt for | SHA-256 of manifest |
+|---|---|
+| 3ca5d6d desktop | `190ad01b595eebc33abf76b44e9e3b2166357e50d9439ab01af57e01d0f25fc6` |
+| a342e00 Android | `e50176f99bddcfa9a39cf5f7af9afd5e48fdf6fc05f11b711ff3d47bbef97d86` |
