@@ -126,18 +126,51 @@ def test(binary, folder, offline):
                     return sp.check_output(["gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2.euthopiar",
                         "--object-path", "/org/mpris/MediaPlayer2", "--method", method, *args], timeout=6, text=True)
                 player = "org.mpris.MediaPlayer2.Player"
+                xdo("key", "space")
+                wait_for(lambda: "Paused" in remote("org.freedesktop.DBus.Properties.Get", player, "PlaybackStatus"),
+                         "keyboard pause in embedded video", 5)
+                remote(player + ".Play")
+                wait_for(lambda: "Playing" in remote("org.freedesktop.DBus.Properties.Get", player, "PlaybackStatus"),
+                         "MPRIS resume", 5)
                 remote(player + ".Pause")
                 wait_for(lambda: "Paused" in remote("org.freedesktop.DBus.Properties.Get", player, "PlaybackStatus"),
                          "MPRIS pause", 5)
                 metadata = remote("org.freedesktop.DBus.Properties.Get", player, "Metadata")
                 assert "Decoder test" in metadata and "127.0.0.1" not in metadata
                 assert "X-Test-Stream" not in metadata
-                print("PASS MPRIS pause and metadata")
+                print("PASS keyboard pause, MPRIS resume, pause and metadata")
             else:
                 xdo("key", "space")
             time.sleep(.5)
+            marker = cached/"p2p"/"active"
+            marker.write_bytes(b"session")
             xdo("key", "Escape")
-            time.sleep(2)
+            wait_for(lambda: not marker.exists(), "Escape releases video and clears P2P", 12)
+            assert app.poll() is None
+            time.sleep(1)
+            print("PASS embedded player Escape and cleanup", flush=True)
+            if not offline:
+                # Check the actual Settings controls. Temporary markers exercise isolation
+                # without requiring a torrent engine or real user downloads.
+                downloads = folder/"data/euthopiar/downloads"
+                saved, pending = downloads/"saved.media", downloads/"pending.part"
+                saved.write_bytes(b"saved")
+                pending.write_bytes(b"pending")
+                marker.write_bytes(b"orphan")
+                click(1150, 85)
+                time.sleep(1)
+                xdo("mousemove", 498, 710, "click", "--repeat", 28, "--delay", 70, 5)
+                time.sleep(1)
+                click(135, 442)  # 250 MB
+                click(130, 490)  # 3 days
+                click(163, 556)  # Clean up now
+                time.sleep(1)
+                for category, y in (("playback", 684), ("p2p", 748), ("http", 812), ("images", 620)):
+                    assert entries(category), category
+                    click(685, y)
+                    wait_for(lambda: not entries(category), "clear " + category, 5)
+                    assert saved.read_bytes() == b"saved" and pending.read_bytes() == b"pending"
+                print("PASS Settings category isolation and preserved downloads", flush=True)
             lock = sp.run([binary], env=env, capture_output=True, timeout=15, check=True, text=True)
             assert "event=instance_lock_busy" in lock.stderr
             close_window(win)

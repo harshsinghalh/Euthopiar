@@ -22,6 +22,8 @@ For a local runtime check use `Euthopiar/bin/Euthopiar --check-runtime` from the
 
 On Linux the application tries libmpv.so.2 first. It can load libmpv.so.1 on Ubuntu 22.04 and checks for client API 1.109 or later. Never create a compatibility symlink. Ubuntu 22.04 and Debian 12 ARM64 still require testing. Avoid portable mode in a read-only AppImage mount.
 
+Linux video uses an X11 surface embedded in the application window. Keep XWayland available in a Wayland session. When GPU initialization fails, the player can use software X11 output. The desktop log records the decoder and output driver.
+
 For offline titles, install the language fonts you need. On Debian or Ubuntu the recommended packages are `fonts-noto-core`, `fonts-noto-cjk` and `fonts-noto-color-emoji`. The [font check](font-verification.md) lists the tested samples.
 
 ### Windows playback for a development build

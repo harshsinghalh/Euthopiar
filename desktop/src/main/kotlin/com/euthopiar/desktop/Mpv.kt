@@ -199,7 +199,12 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
                 option("ao", "null")
                 option("hwdec", "no")
             } else {
-                if (windowId != null) option("wid", windowId.toString())
+                if (windowId != null) {
+                    option("wid", windowId.toString())
+                    // SDL ignores the parent XID and opens a separate window that takes
+                    // focus. Both of these outputs can render into the supplied Canvas.
+                    if (platform == Platform.Linux) option("vo", "gpu,x11")
+                }
                 val candidates = platform.decoders.joinToString(",")
                 if (lib.mpv_set_option_string(handle, "hwdec", candidates) < 0) {
                     System.err.println("event=decoder_fallback reason=unsupported_list selected=software")
@@ -293,7 +298,8 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
         }
         val decoder = if (loaded) property("hwdec-current") else null
         if (decoder != null && decoder != lastDecoder) {
-            System.err.println("event=decoder_selected decoder=$decoder order=${platform.decoders}")
+            val output = property("current-vo") ?: "pending"
+            System.err.println("event=decoder_selected decoder=$decoder order=${platform.decoders} output=$output")
             lastDecoder = decoder
         }
         fun ms(key: String) = ((property(key)?.toDoubleOrNull() ?: 0.0) * 1000).toLong()

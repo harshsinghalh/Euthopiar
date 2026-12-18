@@ -283,3 +283,24 @@ Used JBR 21 for Gradle, JBR 25 for the app image, a private 1440×960 Xvfb displ
 | `python3 tests/stress/profiles.py --isolated-xvfb "$app"` | VERIFIED Kids setup, PIN persistence, locked shortcuts, rejection and successful unlock after restart. |
 | Physical display and power management | BLOCKED_ENV Xvfb has no accelerated GL context and the private bus has no screensaver service. No physical GPU fallback or desktop idle test inferred. The hosted platform lab workflow requires a provisioned desktop host. |
 | Disk pressure | BLOCKED_ENV for a real almost-full filesystem. The low-space unit cases inject free space while operating on real temporary files. |
+
+### Linux video embedding and keyboard regression
+
+The previous packaged smoke test sent Space and Escape but verified progress only after closing the app. In an additional run of a49dc25 the P2P cleanup marker was still present after Escape. The test fixture used a synthetic, public MP4. The commands `xdotool getwindowfocus getwindowname` and `xwininfo -root -tree` showed a separate player window with keyboard focus. Running `mpv --no-config --wid=0 --frames=1 --no-audio --hwdec=no "$EUTHOPIAR_TEST_VIDEO"` on the isolated Xvfb display showed SDL after GPU output failed.
+
+The Linux worker now restricts output to GPU and software X11 for an embedded XID. Wayland environment variables are cleared only for that worker so its surface stays inside the XWayland host. The desktop log includes the selected output driver. The repeated X11 tree check showed one 1240×744 child under the Canvas and focus on the app's FocusProxy. The decoded video remained visible and the button label changed from Pause to Play when Space was pressed.
+
+* `desktop/gradlew -p desktop --max-workers=2 test --tests "*ProgressiveBufferTest" createDistributable` passed four tests. `EUTHOPIAR_EXTERNAL_MPV=1 scripts/run-stress-matrix.sh` passed 59 in 1m 3s. Room 8 matched.
+* `python3 tests/stress/x11.py --isolated-xvfb "$app"` passed with output=x11, Escape cleanup before application shutdown, selection of 250 MB and 3 days, individual category clear actions and both download fixtures preserved. Progress 2625 ms.
+* `EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- python3 tests/stress/x11.py --isolated-xvfb "$app" --offline` verified keyboard pause through MPRIS, D-Bus resume and pause, metadata, player cleanup and progress 2541 ms. The fixture origin was already stopped.
+* Native Wayland surface embedding remains BLOCKED_ENV. This path uses an X11 Canvas and needs XWayland on Wayland systems. GPU drivers and real display refresh behavior still need physical validation.
+
+### Hosted cache checkpoint
+
+[Run 50351267615](https://github.com/harshsinghalh/Euthopiar/actions/runs/50351267615) at a49dc25 passed the Android, Ubuntu 24.04 x64 and ARM64, Windows 2025 x64 and Windows 11 ARM64 build jobs. Both Ubuntu jobs passed 59 tests. Both Windows jobs passed 55 and skipped four tests covering adaptive segments, multicast on Linux loopback, external Linux mpv and MPRIS. Both per-user MSI install, runtime and uninstall checks passed. Ubuntu 22.04 DEB and Fedora 45 RPM installation and removal passed. Separate peers exercised mDNS, directed UDP, pairing and a bidirectional WebSocket. The Android debug and minified APKs passed v2 signature and test-ID checks on the unchanged e709a60 Android inputs. This checkpoint predates the Linux focus fix.
+
+With the fix, `EUTHOPIAR_EXTERNAL_MPV=1 APPIMAGE=1 scripts/build-linux.sh` passed the local ABI audit and all four package checksums. appimagetool warned about missing appstreamcli and the legacy appdata.xml filename. The archive listing with `7z l desktop/build/packages/amd64/*.AppImage` confirmed the current metainfo.xml, launcher and icon. This is a contents check only.
+
+The intermediate [a49dc25 draft](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-86cde3c2a87f41eb6321) has 18 assets including the manifest and notes. Prefer the follow-up build with the embedding fix.
+
+`EUTHOPIAR_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt scripts/check-linux-package.sh debian` passed on a disposable Debian 12 x64 container with the corrected local package. Runtime detection reported SQLite 3.50.1, mpv 0.35.1 and FFmpeg 5.1.9. Installation, keyboard pause, MPRIS resume and pause, offline playback at 2500 ms, Escape cleanup, WAL shutdown and removal all passed. The private bus had no keyring or screensaver service.

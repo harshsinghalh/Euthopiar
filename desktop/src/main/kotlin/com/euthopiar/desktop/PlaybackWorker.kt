@@ -35,7 +35,13 @@ internal class PlaybackWorker(window: Long) : MediaEngine {
                 server.bind(UnixDomainSocketAddress.of(path))
                 child = ProcessBuilder(launcher + listOf("--playback-worker", window.toString(), path.toString()))
                     // Inheriting this jpackage re-exec marker skips the child JVM classpath.
-                    .apply { environment().remove("_JPACKAGE_LAUNCHER") }
+                    .apply {
+                        environment().remove("_JPACKAGE_LAUNCHER")
+                        // The parent handle is an XID, including when AWT runs under XWayland.
+                        // Never let the child open a second, independent Wayland surface.
+                        environment().remove("WAYLAND_DISPLAY")
+                        environment().remove("WAYLAND_SOCKET")
+                    }
                     .redirectError(ProcessBuilder.Redirect.INHERIT)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
                 try {
