@@ -52,6 +52,7 @@ if (needsWindowsArmSqlite) {
 sourceSets.main {
     resources.srcDir("../LICENSES")
     resources.srcDir("../app/src/main/res/font")
+    resources.srcDir("../app/src/main/assets/profiles")
 }
 sourceSets.test { resources.srcDir("../app/schemas") }
 kotlin.sourceSets.test { kotlin.srcDir("../tests/stress") }

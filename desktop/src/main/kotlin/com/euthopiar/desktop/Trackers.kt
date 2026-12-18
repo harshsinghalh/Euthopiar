@@ -75,7 +75,7 @@ class Trackers(private val session: Session) : AutoCloseable {
     }
 
     fun send(selection: Selection, playback: PlaybackState, action: String) {
-        if (playback.durationMs <= 0 || (session.settings.simkl == null && session.settings.trakt == null)) return
+        if (!session.hasPreferences || playback.durationMs <= 0 || (session.settings.simkl == null && session.settings.trakt == null)) return
         if (updates.trySend(Update(selection, playback, action)).isFailure) {
             session.warning = "The tracker queue is full. Local progress is still saved."
         }

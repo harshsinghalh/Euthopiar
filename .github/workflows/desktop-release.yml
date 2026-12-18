@@ -129,6 +129,7 @@ jobs:
           EUTHOPIAR_EXTERNAL_MPV=1 xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' scripts/build-linux.sh
           dpkg-deb -x desktop/build/packages/*/*.deb "$RUNNER_TEMP/installed"
           xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/installed/usr/bin/euthopiar"
+          xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/profiles.py --isolated-xvfb "$RUNNER_TEMP/installed/usr/bin/euthopiar"
           appimage=$(realpath desktop/build/packages/*/*.AppImage)
           (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract)
           EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/squashfs-root/AppRun" --offline

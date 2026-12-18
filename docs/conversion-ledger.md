@@ -10,7 +10,7 @@ Source baseline 93c6361 on main. Work is on desktop-conversion in the connected 
 | Local Android build and regressions | VERIFIED | Debug and release APKs built, 333 app and 247 core tests passed. Core uses a test-only client ID. R8 metadata warnings remain. No device run. |
 | JVM source sharing and UI | IN_PROGRESS | Shared models, filters, ranking, themes, fonts, Lucide paths, hover springs, scales and addon shelves. Desktop navigation and details are partial. No complete Top 10, ratings hydration, cast profiles, trailer mode or device visual comparison. |
 | Search | IN_PROGRESS | Debounce, type, genre, year, query cancellation, search accelerators. Provider and keyboard coverage incomplete. |
-| Profiles and guided onboarding | TODO | Profile switching, PIN, age enforcement and spotlight walkthrough require end-to-end desktop wiring. |
+| Profiles and guided onboarding | IN_PROGRESS | Profile editor, eight avatars, encrypted directory, isolated libraries, PIN validation, Guest and Kids filtering tested locally. Guided setup, cloud reconciliation and custom avatars are pending. |
 | Android Room compatibility | IN_PROGRESS | SQLite source ID, v7 to v8, v8 reopen, dirty acknowledgement and tombstones exercised. Earlier migrations, concurrent writers and destructive stress still required. |
 | Watchlist and progress | IN_PROGRESS | Local watchlist toggle, soft delete, resume history and encrypted local playlist CRUD. Full offline three-way replication remains. |
 | Addons and Debrid | IN_PROGRESS | Stremio addon registration and stream lookup, account checks, Real-Debrid direct resolution. Public service credentials not used during QA. |
@@ -161,3 +161,18 @@ The [offline font check](font-verification.md) succeeded on Debian 13 x64 with t
 [The ddfcf0c workflow rerun](https://github.com/harshsinghalh/Euthopiar/actions/runs/50234566007) passed Android, Android draft staging and all four hosted desktop builds. No duplicate desktop draft was requested for this CI-only change. Both unpublished drafts point to the tested application sources at a342e00. Maintainers can download the drafts. The workflow artifacts also provide time-limited downloads.
 
 Repeated `EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- python3 tests/stress/x11.py --isolated-xvfb <extracted AppRun> --offline` on a private 1440x960 Xvfb display. Followed with an online and an offline run using an explicit private abstract bus configuration. Playback persisted 2375, 2500 and 2291 ms respectively. Each run checked the encrypted playlist, MPRIS pause and metadata, lock exclusion, database integrity, WAL closure and normal exit. `pgrep -u "$(id -u)" -x Euthopiar` found no remaining application process after any run. These are short smoke tests. They do not establish long-term leak resistance.
+
+## Desktop profiles and local family controls
+
+Primary retains the original paths, settings and Room v8 data. A single vault writer serializes profile and queue updates. Secondary libraries use the Android profile ID in both directory names and Room keys. The desktop allowlist is a local policy applied to provider metadata. See [Profiles and family viewing](desktop.md#profiles-and-family-viewing) for the rules, file retention and limits. No Android source, schema or server change was required.
+
+| Local Linux x64 command | Result |
+|---|---|
+| `desktop/gradlew -p desktop compileKotlin --max-workers=2` | BUILD SUCCESSFUL in 26s. |
+| `EUTHOPIAR_EXTERNAL_MPV=1 scripts/run-stress-matrix.sh` | BUILD SUCCESSFUL in 35s, 36 tests passed. Room 8 identity 05d95d5ec411e58942b2891295424783 matches Android DDL. |
+| `desktop/gradlew -p desktop test --tests '*ProfilesTest' --max-workers=2` | All four passed in 12s after adding a direct Guest history query. Covers pre-profile vault import, PIN cooldown across restart, role restrictions, tombstones, path validation, Room and playlist isolation, loopback manifest, catalog, details and stream checks. |
+| `EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- python3 tests/stress/x11.py --isolated-xvfb desktop/build/compose/binaries/main/app/Euthopiar/bin/Euthopiar --offline` | Offline playback advanced 2291 ms on private Xvfb. Playlist, MPRIS, lock, WAL and shutdown checks passed. |
+| `APPIMAGE=1 EUTHOPIAR_EXTERNAL_MPV=1 scripts/build-linux.sh` | Native audit and checksums passed for deb, AppImage, tar.gz and tar.zst. AppImage tooling warned about the legacy AppStream filename. |
+| `dpkg-deb -x desktop/build/packages/*/*.deb "$inst"` then `python3 tests/stress/profiles.py --isolated-xvfb "$inst/usr/bin/euthopiar"` | PASS profile creation, avatar, PIN and isolated Kids store. PASS restart gate, shortcut exclusion, wrong PIN and Master unlock. The display was a dedicated 1440×960 Xvfb. Skiko fell back from unavailable Linux GL. Hardware rendering remains BLOCKED_ENV without a GPU. |
+
+The inherited label color made a filled Done button unreadable. Filled profile actions now use the actual button content color. The visual test checks for both lettering and fill. An early packaged run timed out waiting for the Primary PIN write after a click during field validation. The captured editor still contained both PINs. The regression test now observes disabled and enabled Save states and waits for the profile list to return. It passed on the extracted deb.

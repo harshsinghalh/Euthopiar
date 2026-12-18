@@ -23,6 +23,7 @@ import kotlinx.coroutines.*
 fun Details(s: Session, item: MediaItem) {
     val custom = s.settings.customPlayer
     val players by produceState<List<ExternalPlayer>>(emptyList(), custom) {
+        if (!s.hasPreferences) return@produceState
         try {
             value = withContext(Dispatchers.IO) {
                 (listOfNotNull(custom) + s.playerLocator.discover()).distinctBy { it.executable }
@@ -44,6 +45,7 @@ fun Details(s: Session, item: MediaItem) {
     LaunchedEffect(item) {
         try {
             val result = s.catalog.detail(s.addons, item)
+            if (s.profile.kids) s.rememberRating(item)
             detail = result
             val requested = s.requestedEpisode?.takeIf { it.mediaId == item.id }
             episode = if (requested != null) result?.episodes?.firstOrNull { requested.matches(it) }
@@ -53,8 +55,17 @@ fun Details(s: Session, item: MediaItem) {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
+            if (s.profile.kids) {
+                if (failure is RestrictedTitle) {
+                    s.task("Could not update content restrictions.") { s.rememberRating(item, blocked = true) }
+                }
+                s.warning = "This title cannot be verified for Kids."
+                s.selected = null
+                return@LaunchedEffect
+            }
             s.warning = "Metadata is unavailable. Checking direct streams."
-        } finally { loaded = true }
+        }
+        loaded = true
     }
     LaunchedEffect(loaded, episode) {
         if (!loaded || (episode == null && s.requestedEpisode?.mediaId == item.id)) return@LaunchedEffect
@@ -69,6 +80,10 @@ fun Details(s: Session, item: MediaItem) {
         } finally { fetching = false }
     }
     val scope = rememberCoroutineScope()
+    if (s.profile.kids && !loaded) {
+        Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
     val media = detail
     val episodes = media?.episodes.orEmpty()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 36.dp),
@@ -93,7 +108,7 @@ fun Details(s: Session, item: MediaItem) {
         episode?.let { ep ->
             val entry = item.playlistEntry(ep)
             if (entry.episodeData != null) item {
-                Box(Modifier.padding(start = 36.dp)) { PlaylistMenu(s, entry) }
+                Box(Modifier.padding(start = 36.dp)) { PlaylistMenu(s, entry, item) }
             }
         }
         if (episodes.size > 1) {
@@ -128,7 +143,7 @@ fun Details(s: Session, item: MediaItem) {
                     Text(listOfNotNull(source.addonName, source.streamLabel, source.quality, source.container.name)
                         .joinToString("   ·   "), Modifier.weight(1f).padding(start = 18.dp))
                     if (players.isNotEmpty()) ExternalMenu(s, players, Selection(item, episode, source))
-                    if (source.downloadable()) TextButton({
+                    if (!s.profile.guest && source.downloadable()) TextButton({
                         scope.launch { s.task("Could not add this download.") { s.downloads.add(Selection(item, episode, source)) } }
                     }) { Text("Download") }
                 }
@@ -255,6 +270,9 @@ fun Preferences(s: Session) {
                     Text(addon?.displayTitle ?: "Unavailable addon · ${checkedUrl(url).host}")
                     TextButton({ scope.launch { s.task("Could not save changes.") { s.remove(url) } } }) { Text("Remove") }
                 }
+            }
+            if (s.canManage) item {
+                OutlinedButton(s::manage, enabled = !s.busy) { Text("Manage profiles") }
             }
             item { Integrations(s) }
             item { ExternalPlayerSettings(s) }

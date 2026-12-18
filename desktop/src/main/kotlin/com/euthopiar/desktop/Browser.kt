@@ -44,6 +44,8 @@ fun Browser(s: Session) {
             Text("EUTHOPIAR", fontWeight = FontWeight.Bold, letterSpacing = 4.sp, fontSize = 18.sp)
             Spacer(Modifier.weight(1f))
             for (page in Page.entries) {
+                if (s.unlocked && ((page == Page.Settings && !s.hasPreferences) ||
+                    (page == Page.Library && s.profile.guest))) continue
                 val active = page == s.page && s.selected == null
                 TextButton({ s.navigate(page) }, colors = ButtonDefaults.textButtonColors(
                     containerColor = if (active) TextPrimary else Color.Transparent,
@@ -53,6 +55,7 @@ fun Browser(s: Session) {
                     Text(page.name, Modifier.padding(horizontal = 6.dp), color = LocalContentColor.current)
                 }
             }
+            if (s.unlocked) ProfileButton(s)
         }
         if (s.busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
         s.warning?.let { message ->
@@ -67,9 +70,12 @@ fun Browser(s: Session) {
             !s.unlocked && started -> Preferences(s)
             !s.unlocked -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             item != null -> Details(s, item)
-            s.page == Page.Settings -> Preferences(s)
+            s.page == Page.Settings && s.hasPreferences -> Preferences(s)
             s.page == Page.Library -> Library(s)
-            s.addons.isEmpty() -> Preferences(s)
+            s.addons.isEmpty() && s.hasPreferences -> Preferences(s)
+            s.addons.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                Text("Ask the Master profile to configure eligible addons in Settings.", color = TextSecondary)
+            }
             else -> Discover(s)
         }
     }
@@ -100,10 +106,10 @@ private fun Discover(s: Session) {
             loading = false
         }
     }
-    val visible = remember(rows, year, genre, type, search) {
+    val visible = remember(rows, year, genre, type, search, s.settings.classifications) {
         rows.map { shelf ->
             shelf.copy(items = shelf.items.filter {
-                (type == null || it.type == type) && (!search || (
+                s.permitted(it) && (type == null || it.type == type) && (!search || (
                     (year.isBlank() || it.year?.toString() == year) &&
                     (genre.isBlank() || it.genres.any { label -> label.contains(genre, true) })
                 ))
@@ -129,11 +135,12 @@ private fun Discover(s: Session) {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.Center) {
                 for ((label, kind) in listOf("All" to null, "Movies" to MediaType.MOVIE, "TV series" to MediaType.TV_SERIES,
                     "Anime" to MediaType.ANIME, "Live TV" to MediaType.LIVE_TV)) {
+                    if (s.profile.kids && kind == MediaType.LIVE_TV) continue
                     TextButton({ type = kind }) { Text(label, color = if (kind == type) TextPrimary else TextTertiary) }
                 }
             }
         }
-        if (!search) item { ContinueWatching(s) }
+        if (!search && !s.profile.guest) item { ContinueWatching(s) }
         if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent) }
         if (!loading && visible.isEmpty()) item {
             Text("No titles matched. Try a different filter or catalog.", Modifier.padding(32.dp), style = AppTypography.bodyLarge)
@@ -144,26 +151,29 @@ private fun Discover(s: Session) {
 
 @Composable
 private fun ContinueWatching(s: Session) {
-    val source = remember { s.catalog.db.playbackHistoryDao().observeAllContinueWatching() }
+    val source = remember { s.catalog.db.playbackHistoryDao().observeAllContinueWatching(s.profileId) }
     val rows by source.collectAsState(emptyList())
-    if (rows.isNotEmpty()) ShelfRow(s, Shelf("Continue watching", rows.map { it.asItem() }),
+    val allowed = rows.mapNotNull { s.libraryItem(it.asItem()) }
+    if (allowed.isNotEmpty()) ShelfRow(s, Shelf("Continue watching", allowed),
         rows.associate { it.mediaId to (it.currentPositionMs.toFloat() / it.durationMs.coerceAtLeast(1)).coerceIn(0f, 1f) })
 }
 
 @Composable
 private fun Library(s: Session) {
-    val source = remember { s.catalog.db.watchlistDao().observeWatchlist() }
+    val source = remember { s.catalog.db.watchlistDao().observeWatchlist(s.profileId) }
     val saved by source.collectAsState(emptyList())
     val lists by s.playlists.rows.collectAsState()
+    val downloads = s.settings.downloads.filter { s.permitted(it.item) }
+    val watchlist = saved.mapNotNull { s.libraryItem(it.asItem()) }
     LazyColumn(Modifier.fillMaxSize()) {
         item { ContinueWatching(s) }
-        if (s.settings.downloads.isNotEmpty()) {
+        if (downloads.isNotEmpty()) {
             item { Text("Downloads", Modifier.padding(32.dp), style = AppTypography.titleLarge) }
-            items(s.settings.downloads, key = { it.file.id }) { DownloadRow(s, it) }
+            items(downloads, key = { it.file.id }) { DownloadRow(s, it) }
         }
         item {
-            if (saved.isEmpty()) Text("Your watchlist is empty.", Modifier.padding(32.dp), style = AppTypography.titleLarge)
-            else ShelfRow(s, Shelf("Watchlist", saved.map { it.asItem() }))
+            if (watchlist.isEmpty()) Text("Your watchlist is empty.", Modifier.padding(32.dp), style = AppTypography.titleLarge)
+            else ShelfRow(s, Shelf("Watchlist", watchlist))
         }
         item { PlaylistHeader(s) }
         items(lists.filterNot { it.isDeleted }.sortedWith(
@@ -205,7 +215,7 @@ private fun ShelfRow(s: Session, shelf: Shelf, progress: Map<String, Float> = em
 @Composable
 fun Hero(s: Session, item: MediaItem, detail: MediaDetail? = null) {
     val scope = rememberCoroutineScope()
-    val saved by remember(item.id) { s.catalog.db.watchlistDao().isWatchlisted(item.id) }.collectAsState(false)
+    val saved by remember(item.id) { s.catalog.db.watchlistDao().isWatchlisted(item.id, s.profileId) }.collectAsState(false)
     Box(Modifier.fillMaxWidth().height(386.dp)) {
         Artwork(s, detail?.backdropUrl ?: item.backdropUrl ?: item.posterUrl, Modifier.matchParentSize())
         Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(Background, Color.Transparent)))
@@ -222,13 +232,16 @@ fun Hero(s: Session, item: MediaItem, detail: MediaDetail? = null) {
                     Icon(LucideIcons.Info, null)
                     Text("Details", Modifier.padding(horizontal = 18.dp), color = LocalContentColor.current)
                 }
-                OutlinedButton({
-                    scope.launch { s.task("Could not change the watchlist.") { s.catalog.toggle(item) } }
+                if (!s.profile.guest) OutlinedButton({
+                    scope.launch { s.task("Could not change the watchlist.") {
+                        s.rememberRating(item)
+                        s.catalog.toggle(item)
+                    } }
                 }) {
                     Icon(if (saved) LucideIcons.Check else LucideIcons.Plus, null)
                     Text(if (saved) "Saved" else "Watchlist", Modifier.padding(start = 8.dp))
                 }
-                PlaylistMenu(s, item.playlistEntry())
+                PlaylistMenu(s, item.playlistEntry(), item)
             }
         }
     }
@@ -241,11 +254,11 @@ internal fun Artwork(s: Session, url: String?, modifier: Modifier) {
         if (url == null) return@produceState
         value = withContext(Dispatchers.IO) {
             try {
-                val cached = s.cache.readImage(url)
+                val cached = if (s.profile.guest) null else s.cache.readImage(url)
                 val bytes = cached ?: s.catalog.transport.bytes(url)
                 SkiaImage.makeFromEncoded(bytes).use {
                     require(it.width.toLong() * it.height <= 24_000_000L)
-                    if (cached == null) s.cache.putImage(url, bytes)
+                    if (cached == null && !s.profile.guest) s.cache.putImage(url, bytes)
                     it.toComposeImageBitmap()
                 }
             } catch (cancelled: CancellationException) {

@@ -22,16 +22,82 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.Json
 import java.util.concurrent.atomic.AtomicBoolean
 
 const val DISCLAIMER = "Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user."
 
 enum class Page { Home, Search, Library, Settings }
 
-class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog, val cache: DesktopCache) : AutoCloseable {
-    private var vault: Vault? = null
-    private val codec = Json { ignoreUnknownKeys = true }
+class DesktopHost(val platform: Platform, private val root: AppPaths) : AutoCloseable {
+    val profiles = Profiles()
+    var current by mutableStateOf(create(PRIMARY_ID))
+        private set
+
+    private fun create(id: String): Session {
+        val profile = profiles.profile(id)
+        val paths = profile.paths(root)
+        val cache = DesktopCache(paths.cache, paths.downloads)
+        return Session(this, id, paths, Catalog(Transport(), AppDatabase.open(paths.database), profile), cache)
+    }
+
+    suspend fun enter(from: Session, id: String, pin: String): Boolean {
+        check(from === current && from.gated && from.unlocked && from.playing == null)
+        if (!profiles.authenticate(id, pin)) return false
+        if (from.profileId == id && !from.profile.guest) {
+            if (!from.ready) from.restore()
+            from.gated = false
+            return true
+        }
+        val next = withContext(NonCancellable + Dispatchers.IO) { create(id) }
+        var restored = false
+        try {
+            currentCoroutineContext().ensureActive()
+            next.restore()
+            restored = true
+        } finally {
+            if (!restored) withContext(NonCancellable + Dispatchers.IO) { next.close() }
+        }
+        withContext(NonCancellable) {
+            next.exiting = from.exiting
+            current = next
+            withContext(Dispatchers.IO) { from.close() }
+        }
+        return true
+    }
+
+    override fun close() {
+        try { current.close() } finally { profiles.close() }
+    }
+}
+
+class Session(val host: DesktopHost, val profileId: String, val paths: AppPaths, val catalog: Catalog,
+    val cache: DesktopCache) : AutoCloseable {
+    val platform get() = host.platform
+    val profiles get() = host.profiles
+    val profile get() = profiles.profile(profileId)
+    val canManage get() = unlocked && !gated && profile.administrator && host.current === this
+    val hasPreferences get() = !profile.kids && !profile.guest
+    var gated by mutableStateOf(false)
+    var managing by mutableStateOf(false)
+        private set
+    var ready = false
+        private set
+
+    fun lock() {
+        if (busy || !unlocked || playing != null) return
+        warning = null
+        selected = null
+        page = Page.Home
+        managing = false
+        gated = true
+    }
+
+    fun manage() {
+        check(canManage)
+        warning = null
+        managing = true
+    }
+
     var settings by mutableStateOf(Settings())
         private set
     var addons by mutableStateOf<List<ManagedAddon>>(emptyList())
@@ -41,10 +107,43 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
     var selected: MediaItem?
         get() = selection
         set(value) {
+            if (value != null && (gated || !permitted(value))) {
+                warning = "This title is unavailable for this profile."
+                return
+            }
             if (value == null || value.id != requestedEpisode?.mediaId) requestedEpisode = null
             selection = value
         }
-    var playing by mutableStateOf<Selection?>(null)
+    private var playback by mutableStateOf<Selection?>(null)
+    var playing: Selection?
+        get() = playback
+        set(value) {
+            if (value != null && (gated || !permitted(value.item))) {
+                warning = "This title is unavailable for this profile."
+                return
+            }
+            playback = value
+        }
+
+    fun permitted(item: MediaItem) = catalog.permits(item) &&
+        (!profile.kids || settings.classifications[item.id] != "blocked")
+
+    // Room v8 stores only the numeric score. Restore the age classification from
+    // the profile vault, never by interpreting the numeric score as an age.
+    fun libraryItem(item: MediaItem): MediaItem? {
+        if (!profile.kids) return item
+        return item.copy(contentRating = settings.classifications[item.id]).takeIf(::permitted)
+    }
+
+    suspend fun rememberRating(item: MediaItem, blocked: Boolean = false) {
+        if (!profile.kids) return
+        check(blocked || permitted(item))
+        val rating = if (blocked) "blocked" else requireNotNull(item.contentRating).trim().uppercase()
+        if (settings.classifications[item.id] != rating) update {
+            check(blocked || it.classifications[item.id] != "blocked")
+            it.copy(classifications = it.classifications + (item.id to rating))
+        }
+    }
     var warning by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
     var unlocked by mutableStateOf(false)
@@ -98,15 +197,22 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
             return
         }
         try {
-            settings = withContext(Dispatchers.IO) {
-                val data = store.get()
-                if (data == null) Settings() else codec.decodeFromString<Settings>(data)
-            }
+            profiles.open(store)
         } catch (failure: Exception) {
             if (store is EncryptedVault) store.close()
             throw failure
         }
-        vault = store
+        if (profiles.gate(PRIMARY_ID) != null || profiles.rows.size > 2) {
+            needsPassword = false
+            gated = true
+            unlocked = true
+        } else restore()
+    }
+
+    internal suspend fun restore() {
+        check(!ready)
+        settings = profiles.settings(profileId)
+        catalog.restoreClassifications(settings.classifications)
         withContext(Dispatchers.IO) { cache.maintain(settings.maxMb, settings.days) }
         try {
             playlists.load()
@@ -117,8 +223,16 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
             warning = "Your playlist file could not be opened. It will be preserved until you restore the file or its key."
         }
         downloads.restore()
-        addons = catalog.restore(settings.addons)
-        if (addons.size != settings.addons.size) warning = "Some addons could not be reached. Their settings are preserved."
+        addons = try {
+            catalog.restore(settings.addons)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            System.err.println("event=addon_restore_failed cause=${failure.javaClass.simpleName}")
+            emptyList()
+        }
+        ready = true
+        if (!profile.kids && addons.size != settings.addons.size) warning = "Some addons could not be reached. Their settings are preserved."
         // Changing this value disposes the setup coroutine's composition. Do it only
         // after the last suspending restore operation has completed.
         needsPassword = false
@@ -127,12 +241,14 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
 
     suspend fun update(change: (Settings) -> Settings) = settingsLock.withLock {
         val value = change(settings)
-        val target = checkNotNull(vault)
-        withContext(Dispatchers.IO) { target.save(codec.encodeToString(value)) }
-        settings = value
+        withContext(NonCancellable) {
+            profiles.persist(profileId, value)
+            settings = value
+        }
     }
 
     suspend fun add(url: String) {
+        check(hasPreferences && !gated)
         val addon = catalog.install(url)
         update { it.copy(addons = (it.addons + addon.manifestUrl).distinct()) }
         addons = addons.filterNot { it.manifestUrl == addon.manifestUrl } + addon
@@ -140,12 +256,15 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
     }
 
     suspend fun remove(url: String) {
+        check(hasPreferences && !gated)
         update { it.copy(addons = it.addons - url) }
         addons = addons.filterNot { it.manifestUrl == url }
     }
 
     fun back() {
         when {
+            gated || busy -> return
+            managing -> managing = false
             playing != null -> stopping = true
             selected != null -> selected = null
             else -> page = Page.Home
@@ -153,6 +272,8 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
     }
 
     fun navigate(next: Page) {
+        if (!unlocked || gated || managing || (next == Page.Settings && !hasPreferences) ||
+            (next == Page.Library && profile.guest)) return
         selected = null
         page = next
     }
@@ -161,7 +282,6 @@ class Session(val platform: Platform, val paths: AppPaths, val catalog: Catalog,
         if (!closed.compareAndSet(false, true)) return
         downloads.close()
         trackers.close()
-        (vault as? EncryptedVault)?.close()
         catalog.transport.close()
         catalog.db.close()
         cache.clear(CacheCategory.P2P_TORRENT)
@@ -198,13 +318,12 @@ fun main(args: Array<String>) {
         return
     }
     lock.use {
-        val cache = DesktopCache(paths.cache, paths.downloads)
-        val session = Session(platform, paths, Catalog(Transport(), AppDatabase.open(paths.database)), cache)
-        session.use { runDesktop(it) }
+        DesktopHost(platform, paths).use { runDesktop(it) }
     }
 }
 
-private fun runDesktop(session: Session) = application(exitProcessOnExit = false) {
+private fun runDesktop(host: DesktopHost) = application(exitProcessOnExit = false) {
+    val session = host.current
     val state = rememberWindowStateWithBounds(initialSize = DpSize(1240.dp, 820.dp))
     val fullscreen = {
         state.requestPlacement(if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Floating else WindowPlacement.Fullscreen)
@@ -247,8 +366,14 @@ private fun runDesktop(session: Session) = application(exitProcessOnExit = false
                 background = Background, surface = SurfaceLow, onSurface = TextPrimary)
         ) {
             Surface(Modifier.fillMaxSize(), color = Background) {
-                val selection = session.playing
-                if (selection == null) Browser(session) else Player(session, selection, fullscreen)
+                key(session) {
+                    val selection = session.playing
+                    when {
+                        session.gated || session.managing -> ProfileStudio(session)
+                        selection != null -> Player(session, selection, fullscreen)
+                        else -> Browser(session)
+                    }
+                }
             }
         }
     }

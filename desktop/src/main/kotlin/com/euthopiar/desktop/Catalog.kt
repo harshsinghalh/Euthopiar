@@ -17,6 +17,7 @@ import kotlinx.serialization.Serializable
 data class Settings(
     val addons: List<String> = emptyList(),
     val downloads: List<Transfer> = emptyList(),
+    val classifications: Map<String, String> = emptyMap(),
     val customPlayer: ExternalPlayer? = null,
     val playlistKey: String? = null,
     val scale: String = "balanced",
@@ -51,7 +52,15 @@ private fun mediaType(name: String?) = MediaType.entries.find { it.name == name 
 fun WatchlistEntity.asItem() = MediaItem(mediaId, title, "", posterUrl, backdropUrl, mediaType(mediaType), year, rating?.toString())
 fun PlaybackHistoryEntity.asItem() = MediaItem(mediaId, title, "", posterUrl, backdropUrl, mediaType(mediaType), provider = provider)
 
-class Catalog(val transport: Transport, val db: AppDatabase) {
+class Catalog(val transport: Transport, val db: AppDatabase, private val profile: DesktopProfile) {
+    private val denied = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun permits(item: MediaItem) = !profile.kids || (item.id !in denied && FamilyFilter.accepts(item))
+
+    fun restoreClassifications(entries: Map<String, String>) {
+        if (profile.kids) denied.addAll(entries.filterValues { it == "blocked" }.keys)
+    }
+    private fun providers(addons: List<ManagedAddon>) =
+        if (profile.kids) addons.filter(FamilyFilter::accepts) else addons
     private val requests = Semaphore(6)
 
     private suspend fun <I, T> collect(
@@ -85,14 +94,14 @@ class Catalog(val transport: Transport, val db: AppDatabase) {
         ManagedAddon(normalized, manifest)
     }
 
-    suspend fun restore(urls: List<String>) = collect(urls) { install(it) }
+    suspend fun restore(urls: List<String>) = providers(collect(urls) { install(it) })
 
     suspend fun rows(addons: List<ManagedAddon>, query: String): List<Shelf> {
-        val definitions = if (query.isBlank()) buildHomeCatalogDefinitions(addons) else buildSearchCatalogDefinitions(addons)
+        val definitions = if (query.isBlank()) buildHomeCatalogDefinitions(providers(addons)) else buildSearchCatalogDefinitions(providers(addons))
         val shelves = collect(definitions) { row ->
             val raw = transport.json(row.buildCatalogUrl(search = query))
             val items = HomeCatalogParser.parseCatalog(raw, row.addonName)
-            Shelf(row.defaultTitle, items)
+            Shelf(row.defaultTitle, items.filter(::permits))
         }.filter { it.items.isNotEmpty() }
         if (query.isBlank()) return shelves
         val results = shelves.flatMap { it.items }.distinctBy { it.id to it.type }
@@ -100,19 +109,26 @@ class Catalog(val transport: Transport, val db: AppDatabase) {
     }
 
     suspend fun detail(addons: List<ManagedAddon>, item: MediaItem): MediaDetail? {
+        require(permits(item))
         val type = item.resourceType()
-        val providers = addons.filter { it.manifest?.supportsResource("meta", type, item.id) == true }
+        val providers = providers(addons).filter { it.manifest?.supportsResource("meta", type, item.id) == true }
             .sortedByDescending { it.displayTitle == item.provider }
-        return collect(providers) {
+        val details = collect(providers) {
             val url = buildAddonResourceUrl(it.manifestUrl, "meta", type, item.id)
             requireNotNull(AddonMetaParser.parseMeta(transport.json(url), it.displayTitle))
-        }.firstOrNull()
+        }
+        if (profile.kids && details.any { !FamilyFilter.accepts(item, it) }) {
+            denied.add(item.id)
+            throw RestrictedTitle()
+        }
+        return details.firstOrNull()
     }
 
     suspend fun streams(addons: List<ManagedAddon>, item: MediaItem, episode: EpisodeItem?): List<StreamItem> {
         val id = episode?.data ?: item.id
+        require(permits(item))
         val type = item.resourceType()
-        return collect(addons.filter { it.manifest?.supportsStream(type, id) == true }) {
+        return collect(providers(addons).filter { it.manifest?.supportsStream(type, id) == true }) {
             val raw = transport.json(buildAddonResourceUrl(it.manifestUrl, "stream", type, id))
             StreamParser.parse(raw, it.displayTitle, requireNotNull(it.manifest).id)
         }.flatten().filter { stream ->
@@ -123,10 +139,11 @@ class Catalog(val transport: Transport, val db: AppDatabase) {
     }
 
     suspend fun toggle(item: MediaItem) = SyncCoordinator.dataMutex.withLock {
+        require(!profile.guest && permits(item))
         val dao = db.watchlistDao()
-        val current = dao.getRawItem(item.id)
-        if (current != null && !current.isDeleted) dao.softDelete(item.id)
-        else dao.insert(WatchlistEntity(
+        val current = dao.getRawItem(item.id, profile.id)
+        if (current != null && !current.isDeleted) dao.softDelete(item.id, profile.id)
+        else dao.insert(WatchlistEntity(profileId = profile.id,
             mediaId = item.id, title = item.title, posterUrl = item.posterUrl, backdropUrl = item.backdropUrl,
             mediaType = item.type.name, rating = item.rating?.toDoubleOrNull(), year = item.year,
             clientUpdatedAtMs = maxOf(System.currentTimeMillis(), (current?.clientUpdatedAtMs ?: 0L) + 1)
@@ -134,13 +151,14 @@ class Catalog(val transport: Transport, val db: AppDatabase) {
     }
 
     private fun Selection.historyId() = PlaybackHistoryEntity.buildId(
-        item.provider, item.id, episode?.seasonNumber, episode?.episodeNumber
+        item.provider, item.id, episode?.seasonNumber, episode?.episodeNumber, profile.id
     )
 
-    suspend fun resume(selection: Selection) = db.playbackHistoryDao().getProgress(selection.historyId())
+    suspend fun resume(selection: Selection) = if (profile.guest) 0L else db.playbackHistoryDao().getProgress(selection.historyId())
         ?.takeUnless { it.isCompleted }?.currentPositionMs ?: 0L
 
     suspend fun record(selection: Selection, state: PlaybackState) = SyncCoordinator.dataMutex.withLock {
+        if (profile.guest || !permits(selection.item)) return@withLock
         if (state.positionMs <= 1000 && !state.finished) return@withLock
         val item = selection.item
         val ep = selection.episode
@@ -148,7 +166,7 @@ class Catalog(val transport: Transport, val db: AppDatabase) {
         val key = selection.historyId()
         val previous = dao.getRawById(key)
         val now = maxOf(System.currentTimeMillis(), (previous?.clientUpdatedAtMs ?: 0L) + 1)
-        dao.upsert(PlaybackHistoryEntity(
+        dao.upsert(PlaybackHistoryEntity(profileId = profile.id,
             id = key, mediaId = item.id, title = item.title, episodeTitle = ep?.title, seasonNumber = ep?.seasonNumber,
             episodeNumber = ep?.episodeNumber, posterUrl = item.posterUrl, backdropUrl = item.backdropUrl,
             currentPositionMs = state.positionMs, durationMs = state.durationMs, isCompleted = state.finished,
@@ -156,3 +174,5 @@ class Catalog(val transport: Transport, val db: AppDatabase) {
         ))
     }
 }
+
+internal class RestrictedTitle : IllegalStateException("Age classification unavailable for this profile")

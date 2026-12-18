@@ -189,6 +189,8 @@ class Downloads(private val session: Session) : AutoCloseable {
     }
 
     suspend fun add(selection: Selection) {
+        require(!session.profile.guest && session.permitted(selection.item))
+        session.rememberRating(selection.item)
         val (item, episode, source) = selection
         require(source.downloadable())
         val id = UUID.randomUUID().toString()

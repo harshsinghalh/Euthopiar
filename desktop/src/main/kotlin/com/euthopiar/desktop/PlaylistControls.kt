@@ -34,13 +34,19 @@ private fun PlaylistName(s: Session, close: () -> Unit, playlist: Playlist? = nu
 }
 
 @Composable
-fun PlaylistMenu(s: Session, item: PlaylistItem) {
+fun PlaylistMenu(s: Session, item: PlaylistItem, title: com.euthopiar.core.model.MediaItem) {
+    if (s.profile.guest) return
     var show by remember(item) { mutableStateOf(false) }
     var creating by remember(item) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val lists by s.playlists.rows.collectAsState()
     Box {
-        OutlinedButton({ show = true }, enabled = !s.busy) {
+        OutlinedButton({
+            scope.launch { s.task("Could not save the title rating.") {
+                s.rememberRating(title)
+                show = true
+            } }
+        }, enabled = !s.busy) {
             Text(if (item.episodeData == null) "Playlists" else "Save episode")
         }
         DropdownMenu(show, { show = false }) {
@@ -89,11 +95,11 @@ fun PlaylistRow(s: Session, list: Playlist) {
             Text("Add titles or episodes from their details.", Modifier.padding(horizontal = 32.dp), color = TextSecondary)
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 32.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(list.items, key = { it.uniqueKey }) { entry ->
+            items(list.items.filter { s.libraryItem(it.asItem()) != null }, key = { it.uniqueKey }) { entry ->
                 Column(Modifier.width(184.dp)) {
                     Surface(onClick = {
                         s.requestedEpisode = entry.takeIf { it.episodeNumber != null }
-                        s.selected = entry.asItem()
+                        s.selected = s.libraryItem(entry.asItem())
                     }, shape = ShapeCard, color = SurfaceMid) {
                         Column {
                             Artwork(s, entry.posterUrl, Modifier.fillMaxWidth().aspectRatio(2f / 3))

@@ -32,6 +32,20 @@ For offline titles, install the language fonts you need. On Debian or Ubuntu the
 4. Select a direct source for internal playback. For a supported direct file, Download writes to permanent storage. Completed files are available from Library when the addon is offline. Open in launches a detected player or a trusted path set in Settings. URLs and headers sent to another player may be visible in the local process list. Use the internal player for private links.
 5. The optional update check looks for newer stable desktop packages on the upstream GitHub project. It filters by CPU and OS. Verify file compares a local download against the published asset digest. The checker never installs or executes a file.
 
+## Profiles and family viewing
+
+Existing installations keep their library under **Primary**. This is the Master profile. **Cinema** starts as a separate Standard profile. Open the avatar menu and choose **Manage profiles** to change a name, choose one of the eight Android avatars, create a profile, set a PIN or remove a profile. Roles are fixed at creation. Choose **Lock and switch profile** before handing the computer to someone else.
+
+To add a Kids profile, first edit Primary and save a four-digit PIN. While any Kids profile exists, each adult or Guest profile requires its own PIN or, if it has none, the Master PIN. The Master PIN stays required on restart. Five incorrect attempts trigger a 30-second lockout that survives restarting the application. The app stores PIN verifiers inside the credential vault. Use separate operating system accounts if other users must be unable to access your files.
+
+Kids sees only titles with an explicit G, PG, U, TV-Y, TV-Y7, TV-Y7-FV, TV-G, 0, 0+, 6 or 6+ rating. Live TV, addons marked adult, adult genres and horror are excluded. Conflicting detail metadata blocks the title in that profile. The filter depends on accurate third-party metadata. A catalog missing age ratings can appear empty. Check your providers before sharing a Kids profile.
+
+Profiles have separate watchlists, histories, playlists, downloads and caches. Standard profiles initially inherit the Master's addon addresses and card scale. Kids and Guest use the Master's current addon list. Only share trusted addons since their addresses can contain account credentials. Kids and Guest have no Settings, linked trackers or external player controls. Guest sessions do not save playback history or allow library changes.
+
+Secondary profiles store files under `profiles/<id>` in the corresponding data, configuration and cache locations. Deleting a profile permanently removes its settings and playlist key. Local files including offline downloads remain on disk. Back up what you need first. Desktop profiles do not currently sync to mobile.
+
+## Keyboard shortcuts
+
 | Keys | Action |
 |---|---|
 | Ctrl+K, Ctrl+F, or / from Home | Search |
