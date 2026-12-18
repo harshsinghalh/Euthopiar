@@ -101,7 +101,13 @@ internal suspend fun discoverTvs(lan: Lan): List<TvDevice> = withContext(Dispatc
     val udp = async { attempt("udp") { discoverTvUdp(lan) } }
     val mdns = attempt("mdns") {
         JmDNS.create(lan.address, "Euthopiar").use { service ->
-            service.list(SERVICE, 2300).take(32).mapNotNull { info ->
+            // A freshly started receiver probes its name before announcing.
+            // Keep the collector alive for both announcements on a cold scan.
+            val responses = service.list(SERVICE, 2200).ifEmpty {
+                ensureActive()
+                service.list(SERVICE, 4400)
+            }
+            responses.take(32).mapNotNull { info ->
                 val ip = info.inet4Addresses.firstOrNull(lan::contains) ?: return@mapNotNull null
                 lan.fromPeer(ip, info.port, info.getPropertyString("tv_id").orEmpty(),
                     info.getPropertyString("tv_name") ?: info.name, info.getPropertyString("v"))

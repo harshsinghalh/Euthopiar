@@ -75,7 +75,7 @@ Use a trusted private IPv4 network. The Android TV protocol uses unencrypted HTT
 * In **Share setup**, the Master chooses whether to include addon and repository addresses. Selecting a Debrid provider sends **all stored Debrid keys** with the selected provider marked active. These choices start off. Desktop saves repository addresses for sharing. Executing Nuvio JavaScript on desktop is still pending.
 * To control this desktop from a phone, the Master opens **Receive**, selects a private adapter and starts the receiver. Show the phone the QR or PIN and close the panel for remote control. PINs expire after five minutes and rotate on success. Remote typing targets Search. An incoming handoff stays in the current unlocked profile. Allow setup import explicitly for each transfer. Stop the receiver to close the listener and discovery services. Starting the desktop app alone never opens the receiver.
 
-The automated tests use loopback peers. Interoperability with a physical TV and real LAN discovery still need verification.
+The automated tests use loopback peers and two Linux containers on a dedicated bridge. Interoperability with a physical TV and discovery on a home network still need verification.
 
 ## Casting to a DLNA renderer
 

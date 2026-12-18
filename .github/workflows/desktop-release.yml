@@ -146,6 +146,9 @@ jobs:
           appimage=$(realpath desktop/build/packages/*/*.AppImage)
           (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract)
           EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/squashfs-root/AppRun" --offline
+      - name: Discover and pair two peers over a dedicated Docker bridge
+        if: matrix.os == 'ubuntu-24.04'
+        run: tests/stress/tv-lan.sh "$RUNNER_TEMP/installed/opt/Euthopiar"
       - name: Test the DEB with the Ubuntu 22.04 media and D-Bus stack
         if: matrix.os == 'ubuntu-24.04'
         run: scripts/check-linux-package.sh jammy
