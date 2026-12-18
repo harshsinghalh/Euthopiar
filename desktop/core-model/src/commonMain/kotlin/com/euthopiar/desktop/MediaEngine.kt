@@ -1,12 +1,15 @@
 package com.euthopiar.desktop
 
+import com.euthopiar.core.model.StreamContainer
+
 @kotlinx.serialization.Serializable
 data class PlaybackRequest(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
     val positionMs: Long = 0,
     val subtitle: String? = null,
-    val offline: Boolean = false
+    val offline: Boolean = false,
+    val container: StreamContainer = StreamContainer.AUTO
 )
 
 @kotlinx.serialization.Serializable

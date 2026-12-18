@@ -269,6 +269,8 @@ Euthopiar works with Nuvio-compatible plugins. Add the manifest link in **Settin
 
 ## ⚠️ Disclaimer
 
+> Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user.
+
 > Euthopiar does **not** host or store any media. Content is provided by third-party plugins/sources added by the user. Please respect copyright laws in your country.
 
 > *Euthopiar uses Trakt but is not endorsed or certified by Trakt.*

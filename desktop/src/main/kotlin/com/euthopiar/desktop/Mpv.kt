@@ -1,5 +1,7 @@
 package com.euthopiar.desktop
 
+import com.euthopiar.core.model.StreamContainer
+import com.euthopiar.core.streams.StreamParser
 import com.sun.jna.Library
 import com.sun.jna.Native
 import com.sun.jna.Pointer
@@ -8,6 +10,7 @@ import java.lang.reflect.Proxy
 import java.nio.file.Path
 
 internal interface LibMpv : Library {
+    fun mpv_client_api_version(): com.sun.jna.NativeLong
     fun mpv_create(): Pointer?
     fun mpv_initialize(handle: Pointer): Int
     fun mpv_set_option_string(handle: Pointer, name: String, value: String): Int
@@ -18,16 +21,47 @@ internal interface LibMpv : Library {
     fun mpv_terminate_destroy(handle: Pointer)
 }
 
+internal fun compatibleMpv(platform: Platform, version: Long): Boolean {
+    val major = version ushr 16
+    val minor = version and 65535
+    // Jammy ships mpv 0.34.1 with client API 1.109.
+    return major == 2L || (platform == Platform.Linux && major == 1L && minor >= 109)
+}
+
+// mpv 0.34.1 uses BT.2390 by default and rejects the later "auto" option.
+internal fun mpvToneMapping(apiVersion: Long): String =
+    if (apiVersion ushr 16 == 1L) "bt.2390" else "auto"
+
 // All sessions share JNA's process-wide DLL. Release it on the last caller's
 // thread after mpv_terminate_destroy, before Windows begins JVM process teardown.
 private object MpvBindings {
+    private fun load(platform: Platform): LibMpv {
+        fun open(name: String) = Native.load(name, LibMpv::class.java,
+            mapOf(Library.OPTION_STRING_ENCODING to "UTF-8"))
+        val runtime = try {
+            open(platform.runtimeLibrary())
+        } catch (missing: UnsatisfiedLinkError) {
+            if (platform != Platform.Linux) throw missing
+            System.err.println("event=media_abi_fallback primary=libmpv.so.2 alternate=libmpv.so.1")
+            try {
+                open("libmpv.so.1")
+            } catch (unavailable: UnsatisfiedLinkError) {
+                unavailable.addSuppressed(missing)
+                throw unavailable
+            }
+        }
+        val version = runtime.mpv_client_api_version().toLong()
+        if (!compatibleMpv(platform, version)) throw UnsatisfiedLinkError("Unsupported libmpv client API $version")
+        System.err.println("event=media_abi_ready major=${version ushr 16} minor=${version and 65535}")
+        return runtime
+    }
+
     private var active: LibMpv? = null
     private var users = 0
 
     @Synchronized
     fun acquire(platform: Platform): LibMpv {
-        val library = active ?: Native.load(platform.runtimeLibrary(), LibMpv::class.java,
-            mapOf(Library.OPTION_STRING_ENCODING to "UTF-8")).also { active = it }
+        val library = active ?: load(platform).also { active = it }
         users++
         return library
     }
@@ -52,6 +86,8 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
     private var lastDecoder: String? = null
     private var loaded = false
     private var finished = false
+    private var retryUrl: String? = null
+    private var subtitle: String? = null
     private val handle get() = checkNotNull(context)
 
     private fun option(key: String, value: String) {
@@ -74,6 +110,7 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
     private fun configureEmbeddedPlayer() {
         option("config", "no")
         option("load-scripts", "no")
+        option("tone-mapping", mpvToneMapping(lib.mpv_client_api_version().toLong()))
         // mp_load_builtin_scripts runs independently of the user scripts directory.
         // LuaJIT on Windows ARM64 can raise 0xe24c4a02 in those native threads.
         val helpers = listOf("osc", "ytdl", "load-stats-overlay", "load-console", "load-osd-console",
@@ -115,10 +152,17 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
             require(request.headers.isEmpty() && request.subtitle == null)
             return start(request)
         }
-        checkedUrl(request.url)
+        val url = checkedUrl(request.url)
         request.subtitle?.let(::checkedUrl)
         validateStreamHeaders(request.headers)
-        start(request)
+        val container = request.container.takeUnless { it == StreamContainer.AUTO }
+            ?: StreamParser.detectContainer(url.toString(), null).second
+        val adaptive = when (container) {
+            StreamContainer.HLS -> "hls"
+            StreamContainer.DASH -> "dash"
+            else -> null
+        }
+        start(request, adaptive)
     }
 
     fun playLocal(file: Path) {
@@ -126,7 +170,7 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
         start(PlaybackRequest(file.toString()))
     }
 
-    private fun start(request: PlaybackRequest) {
+    private fun start(request: PlaybackRequest, adaptive: String? = null) {
         check(!closed && context == null)
         context = checkNotNull(lib.mpv_create()) { "Cannot create a libmpv context" }
         try {
@@ -140,9 +184,16 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
             option("tls-verify", "yes")
             option("sub-auto", "no")
             option("audio-file-auto", "no")
-            option("access-references", "no")
+            if (adaptive == null) {
+                option("access-references", "no")
+            } else {
+                // Permit media segments for these two demuxers only. Do not let a
+                // network manifest reference a file, pipe or other local protocol.
+                option("demuxer", "lavf")
+                option("demuxer-lavf-format", adaptive)
+                option("demuxer-lavf-o", "protocol_whitelist=[http,https,tcp,tls,crypto]")
+            }
             option("keep-open", "yes")
-            option("tone-mapping", "auto")
             if (headless) {
                 option("vo", "null")
                 option("ao", "null")
@@ -157,7 +208,15 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
             }
             if (request.positionMs > 0) option("start", (request.positionMs / 1000.0).toString())
             val headers = request.headers.filterKeys { !it.equals("User-Agent", true) }
-            option("user-agent", request.headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: "Euthopiar/1.9.2")
+            val explicitAgent = request.headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
+            option("user-agent", explicitAgent ?: "Euthopiar/1.9.2")
+            // A provider may bind its session to an agent. Never rotate a supplied
+            // agent, a cookie or an authenticated request. Local files never retry.
+            if (!request.offline && explicitAgent == null &&
+                headers.keys.none { it.equals("Cookie", true) || it.equals("Authorization", true) } &&
+                (request.url.startsWith("https://", true) || request.url.startsWith("http://", true))) {
+                retryUrl = request.url
+            }
             if (headers.isNotEmpty()) option("http-header-fields", headers.entries.joinToString(",") {
                 "${it.key}: ${it.value}".replace("\\", "\\\\").replace(",", "\\,")
             })
@@ -166,8 +225,8 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
             loaded = false
             finished = false
             lastDecoder = null
+            subtitle = request.subtitle
             command("loadfile", request.url, "replace")
-            if (request.subtitle != null) command("sub-add", requireNotNull(request.subtitle), "select")
         } catch (failure: Exception) {
             close()
             throw failure
@@ -210,10 +269,26 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
                 1 -> finished = true
                 7 -> {
                     val end = event.getPointer(16)
-                    if (end != null && end.getInt(0) == 4) error("Playback failed (${end.getInt(4)})")
+                    if (end != null && end.getInt(0) == 4) {
+                        val status = end.getInt(4)
+                        val url = retryUrl
+                        // Only MPV_ERROR_LOADING_FAILED before FILE_LOADED qualifies.
+                        // Clear eligibility first, including when a command fails.
+                        if (status != -13 || loaded || url == null) error("Playback failed ($status)")
+                        retryUrl = null
+                        System.err.println("event=media_agent_retry attempt=2 cause=load_failed")
+                        command("set", "user-agent", "mpv")
+                        command("loadfile", url, "replace")
+                        continue
+                    }
                     finished = true
                 }
-                8 -> loaded = true
+                8 -> {
+                    loaded = true
+                    retryUrl = null
+                    subtitle?.let { command("sub-add", it, "select") }
+                    subtitle = null
+                }
             }
         }
         val decoder = if (loaded) property("hwdec-current") else null

@@ -95,6 +95,7 @@ tasks.test {
     }
     inputs.property("testDbus", providers.environmentVariable("EUTHOPIAR_DBUS_TEST").orElse(""))
     inputs.property("testExternalPlayer", providers.environmentVariable("EUTHOPIAR_EXTERNAL_MPV").orElse(""))
+    providers.environmentVariable("EUTHOPIAR_TEST_SEGMENTS").orNull?.let { inputs.dir(it) }
     inputs.property("testVideo", providers.environmentVariable("EUTHOPIAR_TEST_VIDEO").orElse(""))
     testLogging { events("failed", "skipped", "passed") }
 }

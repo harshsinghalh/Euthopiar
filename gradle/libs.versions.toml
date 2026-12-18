@@ -34,7 +34,7 @@ googleid = "1.1.1"
 [libraries]
 desktop-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "desktopSerialization" }
 desktop-dbus = { module = "com.github.hypfvieh:dbus-java-core", version.ref = "desktopDbus" }
-desktop-dbusTransport = { module = "com.github.hypfvieh:dbus-java-transport-native-unixsocket", version.ref = "desktopDbus" }
+desktop-dbusTransport = { module = "com.github.hypfvieh:dbus-java-transport-junixsocket", version.ref = "desktopDbus" }
 desktop-logging = { module = "org.slf4j:slf4j-jdk14", version.ref = "desktopSlf4j" }
 desktop-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "desktopCoroutines" }
 desktop-coroutines = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "desktopCoroutines" }

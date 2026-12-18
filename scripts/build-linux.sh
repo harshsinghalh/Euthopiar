@@ -15,6 +15,7 @@ stage=$(mktemp -d "$PWD/desktop/build/stage.XXXXXX")
 app="$stage/Euthopiar"
 cp -a desktop/build/compose/binaries/main/app/Euthopiar "$app"
 python3 scripts/audit-image.py "$app"
+cp -a LICENSES "$app/"
 desktop=com.euthopiar.Desktop
 image=packaging/linux/$desktop.desktop
 icon="App logo/Official_Application_logo.png"
@@ -38,7 +39,7 @@ Section: video
 Priority: optional
 Architecture: $arch
 Maintainer: Euthopiar desktop development <noreply@users.noreply.github.com>
-Depends: libmpv2, libgtk-3-0 | libgtk-3-0t64, libgl1, libfontconfig1, libx11-6, libxext6, libxi6, libxrender1, libxtst6, libasound2 | libasound2t64, libsecret-tools, libwayland-client0, libpipewire-0.3-0 | libpipewire-0.3-0t64
+Depends: libmpv2 | libmpv1 (>= 0.34.1), libgtk-3-0 | libgtk-3-0t64, libgl1, libfontconfig1, libx11-6, libxext6, libxi6, libxrender1, libxtst6, libasound2 | libasound2t64, libsecret-tools, libwayland-client0, libpipewire-0.3-0 | libpipewire-0.3-0t64
 Recommends: fonts-noto-core, fonts-noto-cjk, fonts-noto-color-emoji
 Description: Euthopiar desktop development build
  Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user.

@@ -8,10 +8,11 @@ case "$(uname -m)" in
     *) echo 'BLOCKED_ENV Native x64 or ARM64 host required' >&2; exit 2 ;;
 esac
 case "${1:-}" in
+    jammy) image=ubuntu:22.04 ;;
     debian) image=debian:12-slim ;;
     fedora) image=fedora:45 ;;
     arch) image=archlinux:base-devel ;;
-    *) echo 'Usage: scripts/check-linux-package.sh debian|fedora|arch [package-directory]' >&2; exit 2 ;;
+    *) echo 'Usage: scripts/check-linux-package.sh debian|jammy|fedora|arch [package-directory]' >&2; exit 2 ;;
 esac
 dir="$(realpath "${2:-desktop/build/packages/$arch}")"
 (cd "$dir" && sha256sum --check SHA256SUMS.txt)

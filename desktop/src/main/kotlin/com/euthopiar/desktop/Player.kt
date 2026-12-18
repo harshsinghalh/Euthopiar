@@ -32,7 +32,7 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
                 s.platform.mediaEngine(handle).use { engine ->
                     if (selection.local != null) engine.play(PlaybackRequest(selection.local.toString(), positionMs = start, offline = true))
                     else engine.play(PlaybackRequest(requireNotNull(source.playableDirectUrl), source.headers, start,
-                        source.externalSubtitles.firstOrNull()?.url))
+                        source.externalSubtitles.firstOrNull()?.url, container = source.container))
                     SystemMedia { s.platform.integration(selection) { s.commands.trySend(it).isSuccess } }.use { controls ->
                         var tick = 0
                         while (isActive && !s.stopping) {
@@ -78,7 +78,7 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
             throw cancelled
         } catch (missing: LinkageError) {
             System.err.println("event=media_library_unavailable cause=${missing.javaClass.simpleName}")
-            s.warning = "Install libmpv 2 and its dependencies. On Windows set EUTHOPIAR_MPV_DIR to its folder and restart."
+            s.warning = "Install a supported libmpv runtime. On Windows set EUTHOPIAR_MPV_DIR to its folder and restart."
         } catch (failure: Exception) {
             System.err.println("event=playback_failed cause=${failure.javaClass.simpleName}")
             s.warning = "Playback failed. Check the stream and try another source."

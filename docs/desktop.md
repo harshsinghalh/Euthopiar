@@ -10,15 +10,15 @@ Use a package from the [desktop workflow](https://github.com/harshsinghalh/Eutho
 
 | Host | Archive or installer | Media runtime |
 |---|---|---|
-| Ubuntu 24.04 or Debian 12+, x64 or ARM64 | Extract the portable tarball and run `Euthopiar/bin/Euthopiar`, or install the matching deb using apt | System libmpv ABI 2, GTK 3, fontconfig, X11 or XWayland and an audio server. Install libsecret-tools to use Secret Service. |
-| Fedora or Arch | RPM, AppImage or portable tarball for evaluation | A matching mpv-libs or mpv package providing libmpv.so.2. The RPM was built on Ubuntu. Native installation and SELinux tests are pending. |
+| Ubuntu 22.04, Ubuntu 24.04 or Debian 12+, x64 or ARM64 | Extract the portable tarball and run `Euthopiar/bin/Euthopiar`, or install the matching deb using apt | System libmpv ABI 2 or Ubuntu 22.04 libmpv1 0.34.1, GTK 3, fontconfig, X11 or XWayland and an audio server. Install libsecret-tools to use Secret Service. |
+| Fedora or Arch | RPM, AppImage or portable tarball for evaluation | A matching mpv-libs or mpv package providing libmpv.so.2. Fedora 45 and Arch x64 container installation checks passed. SELinux and physical desktop tests are pending. |
 | Windows | Per-user MSI, EXE or extracted portable ZIP | Supply a trusted libmpv-2.dll and its dependencies with the same architecture as the app. Set EUTHOPIAR_MPV_DIR to that absolute folder, or keep the DLL beside the portable executable. |
 
 Use the checksum file that accompanies the exact download. On Linux run `sha256sum -c SHA256SUMS.txt` from the directory containing the full package set. On Windows compare `Get-FileHash -Algorithm SHA256 -LiteralPath .\package.msi` with the named entry. Verify individual downloads by matching the exact file name and hash. A hash checks integrity. Development binaries carry no publisher signature.
 
 For a local runtime check use `Euthopiar/bin/Euthopiar --check-runtime` from the Linux extraction directory. On Windows use `(Start-Process .\Euthopiar.exe -ArgumentList '--check-runtime' -PassThru -Wait).ExitCode` in the app folder. A successful check returns zero after loading SQLite and initializing libmpv. It does not access a profile or exercise a display driver. These builds do not bundle an external player or codec pack.
 
-Ubuntu 22.04 has a different system libmpv ABI. Do not create a compatibility symlink. Use a compatible ABI 2 installation for the lab, or wait for a separately validated distribution. Avoid portable mode in a read-only AppImage mount.
+On Linux the application tries libmpv.so.2 first. It can load libmpv.so.1 on Ubuntu 22.04 and checks for client API 1.109 or later. Never create a compatibility symlink. Ubuntu 22.04 and Debian 12 ARM64 still require testing. Avoid portable mode in a read-only AppImage mount.
 
 ## First use
 
@@ -69,5 +69,9 @@ $env:EUTHOPIAR_MPV_DIR = 'C:\Tools\mpv-runtime'
 ```
 
 Linux outputs are below `desktop/build/packages`. Windows uses `desktop/build/<build-id>/packages`. The signed Windows packaging path requires a reviewed runtime, notices and a signing identity. The WinGet generator requires an already published, validly signed MSI. The Flatpak builder requires a reviewed codec tree and matching runtime. Neither path has release clearance.
+
+On a Docker host, run `scripts/check-linux-package.sh jammy` or substitute `debian`, `fedora` or `arch`. The script checks the local SHA-256 manifest before mounting a package directory and the test fixtures read-only into a temporary container. Pass a second argument for a different package directory. For systems using a private HTTPS proxy, set `EUTHOPIAR_CA_BUNDLE` to a trusted PEM bundle. The Debian and Ubuntu tests include an isolated Xvfb display and a private D-Bus session for offline playback as a non-root user. Fedora and Arch check installation, native library initialization and removal.
+
+The development scripts call `createDistributable`. The Gradle release build configures AOT prebuild separately. There are no cold-start benchmark results for these packages.
 
 The Android wrapper still builds from the repository root. The GitHub workflow supplies the non-secret Trakt client ID fixture only for the core URL tests and removes it before assembling app binaries. Never overwrite a developer's local.properties with test data.

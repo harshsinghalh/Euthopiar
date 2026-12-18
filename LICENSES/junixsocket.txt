@@ -1,0 +1,9 @@
+Linux desktop packages use junixsocket 2.10.1 (common and native-common)
+with dbus-java 5.2.2 for filesystem and abstract Unix domain sockets.
+https://github.com/kohlschutter/junixsocket
+https://repo.maven.apache.org/maven2/com/kohlschutter/junixsocket/junixsocket/2.10.1/
+
+The library is distributed under the Apache License 2.0. A copy is included
+in AndroidX-Apache-2.0.txt. The packaging step removes the native libraries
+for other platforms and the alternate nodeps image from the staging copy
+of junixsocket-native-common. The retained JNI binary is unmodified.

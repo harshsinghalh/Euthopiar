@@ -14,6 +14,7 @@ $null = New-Item -ItemType Directory $dest -Force
 Copy-Item 'desktop/build/compose/binaries/main/app/Euthopiar' "$stage/Euthopiar" -Recurse
 $app = "$stage/Euthopiar"
 if ($Development) {
+    Copy-Item 'LICENSES' $app -Recurse
     python scripts/audit-image.py $app --external-mpv "$runtime/libmpv-2.dll"
     Copy-Item 'packaging/windows/DEVELOPMENT.txt' $app
     Copy-Item 'packaging/windows/DEVELOPMENT.txt' $dest

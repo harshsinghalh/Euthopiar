@@ -90,6 +90,9 @@ jobs:
           appimage=$(realpath desktop/build/packages/*/*.AppImage)
           (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract)
           EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/squashfs-root/AppRun" --offline
+      - name: Test the DEB with the Ubuntu 22.04 media and D-Bus stack
+        if: matrix.os == 'ubuntu-24.04'
+        run: scripts/check-linux-package.sh jammy
       - name: Test the RPM against the Fedora repository
         if: matrix.os == 'ubuntu-24.04'
         run: scripts/check-linux-package.sh fedora
@@ -167,9 +170,9 @@ jobs:
           path: desktop/build/*/packages/
 
   stage-draft:
-    needs: desktop
+    needs: [android, desktop]
     if: >-
-      !cancelled() && github.ref == 'refs/heads/desktop-conversion' &&
+      success() && github.ref == 'refs/heads/desktop-conversion' &&
       ((github.event_name == 'workflow_dispatch' && inputs.stage_draft) ||
        (github.event_name == 'push' && startsWith(github.event.head_commit.message, '[desktop-draft] ')))
     runs-on: ubuntu-24.04
@@ -188,6 +191,18 @@ jobs:
         run: |
           python3 scripts/collect-desktop-packages.py checked staged
           (cd staged && sha256sum -c SHA256SUMS.txt)
+          test -s staged/DEVELOPMENT.txt
+          for cpu in amd64 arm64; do
+            for format in deb AppImage tar.gz tar.zst; do
+              test -s staged/*_${cpu}.${format}
+            done
+          done
+          for cpu in x86_64 aarch64; do test -s staged/*.${cpu}.rpm; done
+          for cpu in x64 arm64; do
+            for suffix in .msi .exe -portable.zip; do
+              test -s staged/*-${cpu}${suffix}
+            done
+          done
       - name: Upload an unpublished development draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -195,7 +210,7 @@ jobs:
           cat > "$RUNNER_TEMP/notes" <<'NOTES'
           **Unsigned development builds for testing only.** Android parity, hardware validation and redistribution clearance are incomplete. Only platforms that passed their packaging checks are included. Review docs/conversion-ledger.md before testing.
 
-          Linux requires system libmpv.so.2. Windows requires a compatible external libmpv-2.dll and EUTHOPIAR_MPV_DIR. See DEVELOPMENT.txt for details. Keep a separate profile. Verify the downloaded package against SHA256SUMS.txt.
+          Linux uses system libmpv.so.2 or Ubuntu 22.04 libmpv1 0.34.1. Windows requires a compatible external libmpv-2.dll and EUTHOPIAR_MPV_DIR. See DEVELOPMENT.txt for details. Keep a separate profile. Verify the downloaded package against SHA256SUMS.txt.
 
           Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user.
           NOTES

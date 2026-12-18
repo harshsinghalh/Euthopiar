@@ -42,6 +42,22 @@ class ProtocolTest {
         assertEquals(input.mediaId, output.mediaId)
     }
 
+    @Test fun jammyUsesTheSupportedToneMapperDuringProbeAndPlayback() {
+        assertEquals("bt.2390", mpvToneMapping(0x1006d))
+        assertEquals("auto", mpvToneMapping(0x20000))
+    }
+
+    @Test fun acceptOnlySupportedMediaApis() {
+        assertTrue(compatibleMpv(Platform.Linux, 0x1006d))
+        assertFalse(compatibleMpv(Platform.Linux, 0x1006c))
+        assertFalse(compatibleMpv(Platform.Windows, 0x1006d))
+        for (platform in Platform.entries) {
+            assertTrue(compatibleMpv(platform, 0x20000))
+            assertFalse(compatibleMpv(platform, 0x30000))
+            assertFalse(compatibleMpv(platform, 0))
+        }
+    }
+
     @Test fun repeatedEmbeddedShutdownWithoutBuiltinLuaHelpers() {
         repeat(12) {
             Mpv(Platform.current(), headless = true).use { player ->

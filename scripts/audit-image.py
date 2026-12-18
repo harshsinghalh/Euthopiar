@@ -49,6 +49,7 @@ def prepare(root, external_mpv=None):
     if linux:
         runtime = root / "lib/runtime/lib"
         env["LD_LIBRARY_PATH"] = os.pathsep.join([str(runtime), str(runtime / "server"), env.get("LD_LIBRARY_PATH", "")])
+    unix = ("amd64" if arch == "x64" else "aarch64") + "-Linux-clang"
     found = set()
     supplemental = None
     if sqlite == "windows_arm64":
@@ -62,7 +63,7 @@ def prepare(root, external_mpv=None):
             raise ValueError("Missing or duplicate application SQLite ARM64 library")
         supplemental = candidates[0]
     for jar in root.rglob("*.jar"):
-        if not jar.name.startswith(("jna-5.", "sqlite-bundled-jvm-")):
+        if not jar.name.startswith(("jna-5.", "sqlite-bundled-jvm-", "junixsocket-native-common-")):
             continue
         with zipfile.ZipFile(jar) as source:
             names = source.namelist()
@@ -70,7 +71,13 @@ def prepare(root, external_mpv=None):
                 raise ValueError(f"Signed jar cannot be repacked: {jar}")
             native = [n for n in names if n.endswith((".so",".dll",".a",".dylib",".jnilib"))]
             target = jna if jar.name.startswith("jna-") else sqlite
-            keep = [n for n in native if f"/{target}/" in n]
+            if jar.name.startswith("junixsocket-native-common-"):
+                target = unix
+                native = [n for n in names if n.startswith("lib/") and not n.endswith("/")]
+                keep = [n for n in native if n.startswith(f"lib/{unix}/jni/") and
+                        n.endswith(".so") and not n.endswith(".nodeps.so")]
+            else:
+                keep = [n for n in native if f"/{target}/" in n]
             if target == sqlite and supplemental is not None and not keep:
                 filename, data = "sqliteJni.dll", supplemental
             elif len(keep) == 1 and not (target == sqlite and supplemental is not None):
@@ -88,8 +95,9 @@ def prepare(root, external_mpv=None):
                     if entry.filename not in native or entry.filename in keep:
                         dest.writestr(entry, source.read(entry))
         reduced.replace(jar)
-    if found != {jna,sqlite}:
-        raise ValueError("Missing SQLite or JNA runtime")
+    expected = {jna, sqlite, unix} if linux else {jna, sqlite}
+    if found != expected:
+        raise ValueError(f"Native library set mismatch: expected {expected}, found {found}")
     for binary in root.rglob("*"):
         if binary.is_file() and binary.suffix.lower() in ((".so",) if linux else (".exe", ".dll")):
             audit(binary, linux, env)
