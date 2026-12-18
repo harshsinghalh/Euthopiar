@@ -6,6 +6,8 @@ These unsigned builds are for testing with a separate profile. They do not imple
 
 ## Try a build
 
+Maintainers can find the [desktop packages for a342e00](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-701281af212e7952dfa9) and [separate Android regression APKs](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-804e5cec4ad4fbb4e61d) in unpublished GitHub drafts. Both Android APKs use development signatures. Use a separate test device. Installing over an upstream build may fail because of a signing key mismatch. Keep your existing installation and data.
+
 Use a package from the [desktop workflow](https://github.com/harshsinghalh/Euthopiar/actions/workflows/desktop-release.yml?query=branch%3Adesktop-conversion). Download the artifact named `Euthopiar-development-<runner>` for your CPU. The checks artifacts contain reports. GitHub retains package artifacts for 14 days. An unpublished draft on the fork is visible only to maintainers. A package built on Ubuntu does not establish compatibility with every Debian, RPM or Arch system.
 
 | Host | Archive or installer | Media runtime |
@@ -19,6 +21,8 @@ Use the checksum file that accompanies the exact download. On Linux run `sha256s
 For a local runtime check use `Euthopiar/bin/Euthopiar --check-runtime` from the Linux extraction directory. On Windows use `(Start-Process .\Euthopiar.exe -ArgumentList '--check-runtime' -PassThru -Wait).ExitCode` in the app folder. A successful check returns zero after loading SQLite and initializing libmpv. It does not access a profile or exercise a display driver. These builds do not bundle an external player or codec pack.
 
 On Linux the application tries libmpv.so.2 first. It can load libmpv.so.1 on Ubuntu 22.04 and checks for client API 1.109 or later. Never create a compatibility symlink. Ubuntu 22.04 and Debian 12 ARM64 still require testing. Avoid portable mode in a read-only AppImage mount.
+
+For offline titles, install the language fonts you need. On Debian or Ubuntu the recommended packages are `fonts-noto-core`, `fonts-noto-cjk` and `fonts-noto-color-emoji`. The [font check](font-verification.md) lists the tested samples.
 
 ## First use
 
@@ -75,3 +79,7 @@ On a Docker host, run `scripts/check-linux-package.sh jammy` or substitute `debi
 The development scripts call `createDistributable`. The Gradle release build configures AOT prebuild separately. There are no cold-start benchmark results for these packages.
 
 The Android wrapper still builds from the repository root. The GitHub workflow supplies the non-secret Trakt client ID fixture only for the core URL tests and removes it before assembling app binaries. Never overwrite a developer's local.properties with test data.
+
+## Staging Android regression builds
+
+The Android job checks the signatures, rejects a leaked test ID and uploads the two build variants and their checksums to the workflow. To stage the pair on the fork, prepare an empty draft marked as a prerelease with tag `android-check-<first seven characters of the mobile revision>` targeting the full source commit. The mobile revision comes from `git log -1 --format=%H -- app core gradle gradle.properties gradlew build.gradle.kts settings.gradle.kts`. A push to `desktop-conversion` whose subject starts with `[android-draft] ` runs the upload after the Android job passes. The job rejects a public release, a mismatched target or a nonempty draft. This path never publishes a release.
