@@ -2,6 +2,7 @@
 import ctypes as c
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess as sp
 import sys
@@ -45,9 +46,28 @@ def click(x, y):
     xdo("mousemove", x, y, "click", 1)
     time.sleep(.5)
 
-def test(binary, folder, offline):
+def test(binary, folder, offline, low=False):
     assert xdo("getdisplaygeometry") == "1440 960" and find_window() is None
     private_bus = os.getenv("EUTHOPIAR_DBUS_TEST") == "1"
+    cached = folder/"cache/euthopiar"
+    downloads = folder/"data/euthopiar/downloads"
+    saved, pending = downloads/"saved.media", downloads/"pending.part"
+    if low:
+        free = shutil.disk_usage(folder).free
+        assert 0 < free < 512 << 20, "Requires an isolated volume below the cache reserve"
+        print("Free bytes before seeding", free, flush=True)
+        downloads.mkdir(parents=True)
+        saved.write_bytes(b"saved")
+        pending.write_bytes(b"pending")
+        (cached/"images").mkdir(parents=True)
+        (cached/"p2p").mkdir()
+        (cached/"p2p"/"old").write_bytes(b"abandoned")
+        for i in range(4):
+            image = cached/"images"/("image" + str(i))
+            with image.open("wb") as stream:
+                stream.truncate(40 << 20)
+            stamp = time.time() - 100 + i
+            os.utime(image, (stamp, stamp))
     env = dict(os.environ, XDG_DATA_HOME=str(folder/"data"), XDG_CACHE_HOME=str(folder/"cache"),
                XDG_CONFIG_HOME=str(folder/"config"), DBUS_SESSION_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"] if private_bus else "")
     with (folder/"addon.log").open("w") as network, (folder/"app.log").open("w") as log:
@@ -74,10 +94,15 @@ def test(binary, folder, offline):
                 wait_for(lambda: path in (folder/"addon.log").read_text(), path, 12)
                 time.sleep(1)
             request("/catalog/movie/")
-            cached = folder/"cache/euthopiar"
             def entries(category):
                 return [p for p in (cached/category).glob("*") if p.is_file() and p.suffix != ".tmp"]
-            wait_for(lambda: entries("http"), "catalog disk cache")
+            if low:
+                assert "event=low_storage reclaimed=41943040" in (folder/"app.log").read_text()
+                assert not entries("http") and not entries("p2p")
+                assert sorted(p.name for p in entries("images")) == ["image1", "image2", "image3"]
+                print("PASS low-space budget and oldest-first eviction", flush=True)
+            else:
+                wait_for(lambda: entries("http"), "catalog disk cache")
             for entry in entries("http"):
                 data = entry.read_bytes()
                 assert data and b"Decoder test" not in data and b"127.0.0.1" not in data
@@ -102,7 +127,6 @@ def test(binary, folder, offline):
             time.sleep(1)
             if offline:
                 click(1170, 620)
-                downloads = folder/"data/euthopiar/downloads"
                 request("/test.mp4 HTTP/1.1\" 200")
                 wait_for(lambda: list(downloads.glob("*.media")), "atomic download completion")
                 assert not list(downloads.glob("*.part"))
@@ -112,15 +136,23 @@ def test(binary, folder, offline):
                 click(1110, 250)
             else:
                 click(323, 619)
-                request('GET /test.mp4 HTTP/1.1" 206')
-                wait_for(lambda: entries("playback"), "progressive disk cache")
+                if low:
+                    request('GET /test.mp4 HTTP/1.1" 200')
+                    assert "HEAD /test.mp4" not in (folder/"addon.log").read_text()
+                else:
+                    request('GET /test.mp4 HTTP/1.1" 206')
+                    wait_for(lambda: entries("playback"), "progressive disk cache")
                 assert all(b"ftyp" not in p.read_bytes()[:32] for p in entries("playback"))
             wait_for(lambda: "event=decoder_selected" in (folder/"app.log").read_text(), "first frame")
             time.sleep(2)
             assert "event=buffer_fallback" not in (folder/"app.log").read_text()
-            if offline:
+            if offline or low:
                 assert not entries("playback")
-            print("PASS encrypted catalog and", "offline isolation" if offline else "validated ranges", flush=True)
+            if low:
+                assert not entries("http")
+                print("PASS direct playback on low-storage noexec volume", flush=True)
+            else:
+                print("PASS encrypted catalog and", "offline isolation" if offline else "validated ranges", flush=True)
             if private_bus:
                 def remote(method, *args):
                     return sp.check_output(["gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2.euthopiar",
@@ -149,11 +181,12 @@ def test(binary, folder, offline):
             assert app.poll() is None
             time.sleep(1)
             print("PASS embedded player Escape and cleanup", flush=True)
-            if not offline:
+            if low:
+                assert saved.read_bytes() == b"saved" and pending.read_bytes() == b"pending"
+                print("PASS downloads preserved under low storage", flush=True)
+            elif not offline:
                 # Check the actual Settings controls. Temporary markers exercise isolation
                 # without requiring a torrent engine or real user downloads.
-                downloads = folder/"data/euthopiar/downloads"
-                saved, pending = downloads/"saved.media", downloads/"pending.part"
                 saved.write_bytes(b"saved")
                 pending.write_bytes(b"pending")
                 marker.write_bytes(b"orphan")
@@ -192,7 +225,8 @@ def test(binary, folder, offline):
             print((folder/"addon.log").read_text())
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3 or sys.argv[1] != "--isolated-xvfb" or sys.argv[3:] not in ([], ["--offline"]):
+    if len(sys.argv) < 3 or sys.argv[1] != "--isolated-xvfb" or sys.argv[3:] not in ([], ["--offline"], ["--low-storage"]):
         sys.exit("Requires an isolated 1440x960 Xvfb and a non-portable packaged launcher")
-    with tempfile.TemporaryDirectory() as tmp:
-        test(str(Path(sys.argv[2]).resolve(strict=True)), Path(tmp), "--offline" in sys.argv)
+    pressure = "--low-storage" in sys.argv
+    with tempfile.TemporaryDirectory(dir="/dev/shm" if pressure else None) as tmp:
+        test(str(Path(sys.argv[2]).resolve(strict=True)), Path(tmp), "--offline" in sys.argv, pressure)

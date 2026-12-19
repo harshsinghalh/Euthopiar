@@ -84,6 +84,21 @@ def prepare(root, external_mpv=None):
                 filename, data = Path(keep[0]).name, source.read(keep[0])
             else:
                 raise ValueError(f"{jar.name} has no unique {target} binary")
+            if linux and target == jna:
+                # A cache directory may be on a noexec filesystem. Ship the matching
+                # dispatcher as an installed library for the UI and worker JVMs.
+                if filename != "libjnidispatch.so" or jar.parent != root / "lib/app":
+                    raise ValueError("Unexpected Linux JNA dispatcher layout")
+                with (jar.parent / filename).open("xb") as dispatcher:
+                    dispatcher.write(data)
+                keep = []
+                config = jar.parent / "Euthopiar.cfg"
+                contents = config.read_text()
+                if contents.count("[JavaOptions]\n") != 1 or "-Djna.boot.library.path=" in contents:
+                    raise ValueError("Unexpected JNA launcher configuration")
+                config.write_text(contents.replace("[JavaOptions]\n",
+                    "[JavaOptions]\njava-options=-Djna.boot.library.path=$APPDIR\n"
+                    "java-options=-Djna.nosys=true\njava-options=-Djna.nounpack=true\n"))
             found.add(target)
             with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
                 binary = Path(tmp, filename)

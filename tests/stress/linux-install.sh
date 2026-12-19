@@ -22,6 +22,10 @@ case "${1:?}" in
         useradd -m qa
         runuser -u qa -- env EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- xvfb-run -a \
             -s '-screen 0 1440x960x24 -nolisten tcp' python3 /stress/x11.py --isolated-xvfb /usr/bin/euthopiar --offline
+        # The 384 MiB volume is both smaller than the reserve and mounted noexec.
+        grep -E ' /dev/shm tmpfs [^ ]*noexec' /proc/mounts
+        runuser -u qa -- env EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- xvfb-run -a \
+            -s '-screen 0 1440x960x24 -nolisten tcp' python3 /stress/x11.py --isolated-xvfb /usr/bin/euthopiar --low-storage
         apt-get remove -y euthopiar
         ;;
     fedora)

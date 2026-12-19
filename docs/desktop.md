@@ -138,6 +138,14 @@ $env:EUTHOPIAR_MPV_DIR = 'C:\Tools\mpv-runtime'
 
 Linux outputs are below `desktop/build/packages`. Windows uses `desktop/build/<build-id>/packages`. The signed Windows packaging path requires a reviewed runtime, notices and a signing identity. The WinGet generator requires an already published, validly signed MSI. The Flatpak builder requires a reviewed codec tree and matching runtime. Neither path has release clearance.
 
+The stress scripts require FFmpeg and Python for generating local media. Hosted Windows runners receive disposable HLS and DASH streams from the fixture job. Test streams stay outside the installer. Use the following command on an isolated Linux display to check three launches of an extracted DEB, including a recovery from corrupted cache files. Replace the path with the extracted launcher's location.
+
+```sh
+xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/cache_restart.py --isolated-xvfb ./installed/usr/bin/euthopiar
+```
+
+Linux packages install the native JNA dispatcher in lib/app. The launcher and video worker can load it even when the profile's cache is mounted noexec. The Debian and Ubuntu installation tests exercise offline and low-storage playback on separate profiles. The latter uses a 384 MiB non-executable tmpfs and verifies that eviction preserves both download markers.
+
 On a Docker host, run `scripts/check-linux-package.sh jammy` or substitute `debian`, `fedora` or `arch`. The script checks the local SHA-256 manifest before mounting a package directory and the test fixtures read-only into a temporary container. Pass a second argument for a different package directory. For systems using a private HTTPS proxy, set `EUTHOPIAR_CA_BUNDLE` to a trusted PEM bundle. The Debian and Ubuntu tests include an isolated Xvfb display and a private D-Bus session for offline playback as a non-root user. Fedora and Arch check installation, native library initialization and removal.
 
 The development scripts call `createDistributable`. The Gradle release build configures AOT prebuild separately. There are no cold-start benchmark results for these packages.

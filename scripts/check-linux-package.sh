@@ -17,6 +17,9 @@ esac
 dir="$(realpath "${2:-desktop/build/packages/$arch}")"
 (cd "$dir" && sha256sum --check SHA256SUMS.txt)
 args=(--rm -v "$dir:/pkg:ro" -v "$PWD/tests/stress:/stress:ro" -v "$PWD/packaging/linux:/source:ro")
+if [[ "$1" == debian || "$1" == jammy ]]; then
+    args+=(--shm-size=384m)
+fi
 if [[ -n "${EUTHOPIAR_CA_BUNDLE:-}" ]]; then
     args+=(-v "$(realpath "$EUTHOPIAR_CA_BUNDLE"):/tmp/extra-ca.pem:ro" -e http_proxy -e https_proxy)
 fi

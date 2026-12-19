@@ -304,3 +304,37 @@ With the fix, `EUTHOPIAR_EXTERNAL_MPV=1 APPIMAGE=1 scripts/build-linux.sh` passe
 The intermediate [a49dc25 draft](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-86cde3c2a87f41eb6321) has 18 assets including the manifest and notes. Prefer the follow-up build with the embedding fix.
 
 `EUTHOPIAR_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt scripts/check-linux-package.sh debian` passed on a disposable Debian 12 x64 container with the corrected local package. Runtime detection reported SQLite 3.50.1, mpv 0.35.1 and FFmpeg 5.1.9. Installation, keyboard pause, MPRIS resume and pause, offline playback at 2500 ms, Escape cleanup, WAL shutdown and removal all passed. The private bus had no keyring or screensaver service.
+
+## Follow-up release and recovery checks
+
+The application revision is [0a532aa](https://github.com/harshsinghalh/Euthopiar/commit/0a532aac86c90a342ac1a4ecc4d90038b2b5026f). The Android inputs are still e709a60, as reported by `git log -1 --format='%h' -- app core gradle gradle.properties gradlew build.gradle.kts settings.gradle.kts`.
+
+* `EUTHOPIAR_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt scripts/check-linux-package.sh arch` ran the local Linux package through the Arch base-devel container. The PKGBUILD built with makepkg and pacman installed and removed euthopiar-desktop-bin 1.9.2-1. Runtime initialization reported glibc 2.44, mpv 0.42.0, FFmpeg n9.1 and SQLite 3.50.1. An interactive rolling desktop session was unavailable.
+* `apksigner verify --verbose` and `aapt dump badging` on both downloaded Android draft APKs reported a valid v2 signature, package com.euthopiar, version 1.9.2 and code 23. These checks used Android build-tools 34.0.0. No production signing identity was supplied.
+* For a process restart test, ran `python3 -IB ../work/restart-cache.py "$app"` using a temporary driver around tests/stress/x11.py. The first exploratory run clicked Save instead of Details and timed out waiting for the stream list. The corrected run used the hero Details button at (166, 461). All three launches played, returned through Escape and exited with code 0. See the procedure below.
+
+### Reproducing cache recovery on a test profile
+
+1. Start `python3 tests/stress/addon.py` once. Keep the process and its address unchanged through all three launches. Use isolated XDG directories with the same unlocked profile each time. Do not use a live user profile.
+2. Install the printed manifest, open Decoder test, start the test pattern and exit via Escape. Close the app. Expect one metadata request, one catalog request, one HEAD and one 206 video GET.
+3. Reopen and play again within the 300-second response lifetime. The server saw fresh manifest and stream requests, a second HEAD and no additional media, detail or catalog GET.
+4. Close the app and flip the last byte of each of the two test files in `http` and the one in `playback` under this disposable profile's cache. Relaunch and play. The log contained three `cache_integrity_failed` events. The server recorded a third HEAD and exactly one new GET for each damaged entry. No direct player fallback occurred.
+
+### Native packaging on a non-executable cache
+
+[Run 50353254795](https://github.com/harshsinghalh/Euthopiar/actions/runs/50353254795) passed the four desktop package jobs and Android for 0a532aa, then staged an [intermediate 18-file draft](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-b30172bb3fcba0dcbd20). That revision predates the noexec fix.
+
+* A separate Debian 12 test placed XDG directories on a 384 MiB noexec tmpfs. Eviction reclaimed 41943040 bytes but playback failed before the first video GET with UnsatisfiedLinkError. In a disposable container, `XDG_CACHE_HOME=/dev/shm java -Djna.debug_load.jna=true -cp "$jna_jar" com.sun.jna.Native` failed to map libjnidispatch from /dev/shm/JNA/temp. No mount permissions changed.
+* The Linux image audit now installs the selected libjnidispatch.so under lib/app after the existing architecture selection, removes the duplicate binary from the unsigned JNA jar and sets the launcher's JNA boot path to the installed application directory. Both the main and worker launchers use that path. System library substitution and extraction of the dispatcher into an executable cache are disabled. Windows packaging is unchanged.
+* `EUTHOPIAR_EXTERNAL_MPV=1 APPIMAGE=1 scripts/build-linux.sh` audited the ELF library and verified all four local package checksums. `JAVA_TOOL_OPTIONS=-Djna.debug_load.jna=true "$staged/bin/Euthopiar" --check-runtime` reported the installed dispatcher in lib/app. `python3 tests/stress/x11.py --isolated-xvfb "$staged/bin/Euthopiar"` passed the Settings and keyboard checks with 2416 ms recorded progress.
+* `EUTHOPIAR_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt scripts/check-linux-package.sh debian` installed the corrected DEB and passed offline playback with 2458 ms progress. The second launch used the unprivileged test user's isolated 384 MiB noexec volume. Four 40 MiB image files exceeded the 150 MiB emergency limit. The oldest was removed. New HTTP and video cache entries were absent, the provider received a direct GET, and playback recorded 2916 ms. Keyboard, MPRIS, preservation of both download markers and uninstall passed. A full physical disk, GPU and real idle service remain BLOCKED_ENV.
+
+### Adaptive playback coverage
+
+The stress entry points now force Gradle's test task to run. Before this change a local recheck returned BUILD SUCCESSFUL with test UP-TO-DATE and no fresh results. An explicit `desktop/gradlew -p desktop test --rerun --max-workers=2` run with the synthetic media variables and a private bus passed 58 tests and skipped the opt-in external player check. The release workflow supplies the synthetic HLS and DASH segments to Windows through a one-day workflow artifact. These files are excluded from release packages.
+
+The full `EUTHOPIAR_EXTERNAL_MPV=1 scripts/run-stress-matrix.sh` rerun passed 59 tests in 1m 3s with the new FFmpeg generator and matched the Android Room 8 schema. Python AST parsing, workflow YAML loading, `bash -n` on the edited shell entry points and `git diff --check` passed.
+
+An early run of the packaged restart test overlapped with ExternalPlayersTest on display :128. Its second stream began at 05:28:53 UTC and the external mpv test ran from 05:28:55.320 for 5.545 seconds. Escape did not reach the app and teardown after the timeout produced X_DestroyWindow BadWindow. The packaging workflow runs each UI test with a dedicated xvfb-run invocation after Gradle exits.
+
+On an isolated display, `python3 -B tests/stress/cache_restart.py --isolated-xvfb "$staged/bin/Euthopiar"` passed all three launches. Cumulative HEAD counts were 1, 2, 3 and media GET counts were 1, 1, 2. The third launch rejected and replaced all three damaged entries. Every launch cleared the active P2P marker via Escape and closed normally.

@@ -1264,3 +1264,11 @@ At 8446840 the desktop DesktopCache scans only flat directories at unlock. Artwo
 ## Embedded video focus audit
 
 Playback starts from Player.kt in a SwingPanel and passes the native Canvas handle through Platform.mediaEngine. Linux uses PlaybackWorker with a separate JVM and socket. Windows embeds Mpv directly. In revision a49dc25, the decoder selection log did not identify the output driver. Under Xvfb, mpv 0.40.0 chose SDL after GPU initialization failed. XQueryTree showed a separate 640×360 media window beside Euthopiar, instead of a child of the 1240×744 Canvas. The separate window received Space and Escape even though mpv's keyboard bindings were disabled. Constrain the Linux worker to embeddable output drivers and assert actual keyboard pause and cleanup in the package checks.
+
+## Linux native bridge on a non-executable cache
+
+The desktop JNA 5.18.1 dependency bridges getComponentID and libmpv. It uses XDG_CACHE_HOME/JNA/temp to extract libjnidispatch.so by default. Under the Debian container's noexec /dev/shm, SQLite opened and cache maintenance succeeded but the first AWT handle lookup threw UnsatisfiedLinkError before a media request. A direct run of com.sun.jna.Native with jna.debug_load.jna confirmed the attempted mapping in the cache. Linux packaging must place the target-specific dispatch library beside the launcher resources, verify its ELF flags and use the installed copy for both the app and its worker. Android JNI and Windows DLL loading are independent.
+
+## Windows adaptive playback coverage
+
+The original desktop stress entry point generated MPEG-TS HLS and fragmented MP4 DASH inputs only on Linux. In the Windows job, windows_runtime.py provided a synthetic YUV4MPEG2 file, but AdaptiveStreamTest never received EUTHOPIAR_TEST_SEGMENTS. Use the same synthetic FFmpeg generator for both platforms, transport only the generated segments between CI jobs, and preserve the separate Windows native ABI and uncompressed playback checks. No media belongs in the repository or packages.

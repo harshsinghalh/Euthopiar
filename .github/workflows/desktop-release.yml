@@ -111,7 +111,26 @@ jobs:
             jq -e --arg rev "$REVISION" '.isDraft and .isPrerelease and .targetCommitish == $rev and (.assets | length == 0)'
           gh release upload "$tag" -R "$GITHUB_REPOSITORY" SHA256SUMS.txt "Euthopiar-1.9.2-${REVISION:0:7}-"{debug,minified}.apk
 
+  adaptive-fixtures:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate local HLS and DASH streams for Windows runners
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python3 tests/stress/generate_media.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-adaptive-streams
+          path: desktop/build/stress/adaptive/
+          if-no-files-found: error
+          retention-days: 1
+
   desktop:
+    needs: adaptive-fixtures
     strategy:
       fail-fast: false
       matrix:
@@ -146,6 +165,10 @@ jobs:
           appimage=$(realpath desktop/build/packages/*/*.AppImage)
           (cd "$RUNNER_TEMP" && "$appimage" --appimage-extract)
           EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb "$RUNNER_TEMP/squashfs-root/AppRun" --offline
+      - name: Verify cache reuse and recovery across independent launches
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/cache_restart.py --isolated-xvfb "$RUNNER_TEMP/installed/usr/bin/euthopiar"
       - name: Discover and pair two peers over a dedicated Docker bridge
         if: matrix.os == 'ubuntu-24.04'
         run: tests/stress/tv-lan.sh "$RUNNER_TEMP/installed/opt/Euthopiar"
@@ -155,6 +178,11 @@ jobs:
       - name: Test the RPM against the Fedora repository
         if: matrix.os == 'ubuntu-24.04'
         run: scripts/check-linux-package.sh fedora
+      - uses: actions/download-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: synthetic-adaptive-streams
+          path: ${{ runner.temp }}/adaptive
       - name: Verify temporary Windows media dependencies
         if: runner.os == 'Windows'
         run: python tests/stress/windows_runtime.py
@@ -164,6 +192,8 @@ jobs:
         run: .\scripts\setup-windows-tools.ps1
       - name: Build Windows development packages with an external media runtime
         if: runner.os == 'Windows'
+        env:
+          EUTHOPIAR_TEST_SEGMENTS: ${{ runner.temp }}/adaptive
         shell: pwsh
         run: .\scripts\build-windows.ps1 -Development -RuntimeDirectory $env:EUTHOPIAR_MPV_TEST_DIR
       - name: Check per-user MSI install and uninstall
