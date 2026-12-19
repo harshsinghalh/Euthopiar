@@ -27,8 +27,8 @@ with sync_playwright() as p:
     page.locator('#enabled button').tap()
     page.locator('#radius .cap').last.tap()
     assert page.locator('#radius').evaluate('s=>s.value')==17
-    page.locator('#motion').click()
-    page.locator('#reset').tap()
+    page.locator('#motion .box').tap()
+    page.locator('#reset button').tap()
     assert page.locator('#strength').evaluate('s=>s.value')=='68'
     page.wait_for_timeout(450)
     page.evaluate("window.scrollTo(0,0)")
