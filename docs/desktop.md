@@ -6,7 +6,7 @@ These unsigned builds are for testing with a separate profile. They do not imple
 
 ## Try a build
 
-Maintainers can find the [desktop packages for df0814f](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-6299110067a829d74ed5) and [Android regression APKs for e709a60](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-ea9a6dd6de620e8fdb06) in unpublished GitHub drafts. Both Android APKs use development signatures. Use a separate test device. Installing over an upstream build may fail because of a signing key mismatch. Keep your existing installation and data.
+Maintainers can find the [desktop packages for 44fbcdd](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-e4c9914f63d4b19bbc22) and [Android regression APKs for e709a60](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-ea9a6dd6de620e8fdb06) in unpublished GitHub drafts. Both Android APKs use development signatures. Use a separate test device. Installing over an upstream build may fail because of a signing key mismatch. Keep your existing installation and data.
 
 Use a package from the [desktop workflow](https://github.com/harshsinghalh/Euthopiar/actions/workflows/desktop-release.yml?query=branch%3Adesktop-conversion). Download the artifact named `Euthopiar-development-<runner>` for your CPU. The checks artifacts contain reports. GitHub retains package artifacts for 14 days. An unpublished draft on the fork is visible only to maintainers. A package built on Ubuntu does not establish compatibility with every Debian, RPM or Arch system.
 
