@@ -158,3 +158,23 @@ The x64 file (machine 0x8664) has 47 imports and the ARM64 file (0xaa64) has 46 
 ## TV Companion libraries
 
 The desktop module adds JmDNS 3.6.5, ZXing core 3.5.4 and Ktor Server CIO and WebSockets 3.6.3. See [the packaged license summary](../LICENSES/TV-Companion.txt) and the Apache License 2.0 text in LICENSES. Tests use generated pairing material and local services. No preconfigured device, addon, token or media file is required.
+
+## JNA dispatcher placement
+
+The Linux packages built from 267cbf7 place the selected libjnidispatch.so under lib/app. It is the architecture-specific binary from the net.java.dev.jna:jna:5.18.1 dependency. The image preparation step removes the native payloads from the Linux copy of that JAR, preserving the Java classes and META-INF/LICENSE. This lets the installed UI and player use a cache on a non-executable filesystem. On Windows the matching DLL stays inside the platform-specific JAR.
+
+The upstream JAR's license file declares `Apache-2.0 OR LGPL-2.1-or-later`. The package includes the Apache 2.0 text in LICENSES/AndroidX-Apache-2.0.txt. Preserve the JNA license and native dependency notices in any redistribution. The following SHA-256 values identify the **upstream inputs** for verification. The digest of each output JAR will differ because the packaging step strips unneeded binaries.
+
+| Input | SHA-256 |
+| --- | --- |
+| [JNA 5.18.1](https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.18.1/jna-5.18.1.jar) | `260c4b1e22b1db9e110ee441c4f13ce115f841fa48c41d78750986214b395557` |
+| Linux x64 dispatcher | `ca07953d595210082339753d9e818a1fdb40509a17a41914d9a2cb0d2df6b6af` |
+| Linux ARM64 dispatcher | `f18fa2c973b2b9ea2dfa6d36d397e0bb743aa2aa09876e2a3b8c87a5e67bf8b6` |
+| Windows x64 dispatcher | `5a7ff949f6d93d86491eb5b26b1cfc60051168a60622650224b89995ac420023` |
+| Windows ARM64 dispatcher | `b8f98be314234cf12b5b46c29652f70c0f6abb93ae19b63d3fe2692062aa699d` |
+
+## Linux outline emoji for subtitles
+
+The Linux playback worker uses the unmodified Noto Emoji variable font from [Google Fonts revision b979dba](https://github.com/google/fonts/tree/b979dba422e445492b0eb9951ac52ee0b4d648c3/ofl/notoemoji). The filename in this repository is `NotoEmoji.ttf`. The upstream filename is `NotoEmoji[wght].ttf`.
+
+Copyright 2013 Google LLC. Distributed under the SIL Open Font License 1.1. The [complete license](../packaging/linux/subtitle-fonts/OFL.txt) travels with the font in lib/app/resources/subtitle-fonts. The Linux package test verifies SHA-256 `de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551` for the font and `79d348cb5161481f603dcda564fb129a9b2c11d7012dcad820af045fed75c020` for the packaged license. The license copy omits a trailing space on line 21 of the upstream text. This permission applies to the font. Project and media redistribution still require the separate reviews above.

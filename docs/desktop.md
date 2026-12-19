@@ -24,6 +24,8 @@ On Linux the application tries libmpv.so.2 first. It can load libmpv.so.1 on Ubu
 
 Linux video uses an X11 surface embedded in the application window. Keep XWayland available in a Wayland session. When GPU initialization fails, the player can use software X11 output. The desktop log records the decoder and output driver.
 
+The Linux worker includes an outline Noto Emoji fallback for subtitles. It uses the system Fontconfig configuration and adds its own font directory for playback only. The interface can continue to use color emoji. If you set FONTCONFIG_FILE or FONTCONFIG_PATH yourself, the worker preserves those settings. Include an outline emoji font in your own configuration if subtitle glyphs are missing.
+
 For offline titles, install the language fonts you need. On Debian or Ubuntu the recommended packages are `fonts-noto-core`, `fonts-noto-cjk` and `fonts-noto-color-emoji`. The [font check](font-verification.md) lists the tested samples.
 
 ### Windows playback for a development build

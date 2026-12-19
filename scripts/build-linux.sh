@@ -16,6 +16,10 @@ app="$stage/Euthopiar"
 cp -a desktop/build/compose/binaries/main/app/Euthopiar "$app"
 python3 scripts/audit-image.py "$app"
 cp -a LICENSES "$app/"
+fonts="$app/lib/app/resources/subtitle-fonts"
+mkdir -p "$fonts"
+cp -a packaging/linux/subtitle-fonts/. "$fonts/"
+python3 tests/stress/subtitle_fonts.py "$fonts"
 desktop=com.euthopiar.Desktop
 image=packaging/linux/$desktop.desktop
 icon="App logo/Official_Application_logo.png"

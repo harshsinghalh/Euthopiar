@@ -338,3 +338,22 @@ The full `EUTHOPIAR_EXTERNAL_MPV=1 scripts/run-stress-matrix.sh` rerun passed 59
 An early run of the packaged restart test overlapped with ExternalPlayersTest on display :128. Its second stream began at 05:28:53 UTC and the external mpv test ran from 05:28:55.320 for 5.545 seconds. Escape did not reach the app and teardown after the timeout produced X_DestroyWindow BadWindow. The packaging workflow runs each UI test with a dedicated xvfb-run invocation after Gradle exits.
 
 On an isolated display, `python3 -B tests/stress/cache_restart.py --isolated-xvfb "$staged/bin/Euthopiar"` passed all three launches. Cumulative HEAD counts were 1, 2, 3 and media GET counts were 1, 1, 2. The third launch rejected and replaced all three damaged entries. Every launch cleared the active P2P marker via Escape and closed normally.
+
+## Packaged Linux bridge and Windows adaptive tests
+
+[Run 50449213587](https://github.com/harshsinghalh/Euthopiar/actions/runs/50449213587) built from 267cbf7. The Windows x64 and ARM64 results show 56 passed and 3 skipped each. AdaptiveStreamTest.nativeManifestAndSegmentRequests exercised HLS, DASH and extensionless DASH using real libmpv. The HTTP server required the test User-Agent and custom header on the manifests and at least two distinct segments per stream. Both MSI installation, native initialization and uninstall checks passed. Windows skipped Linux loopback multicast, the Linux mpv executable and the MPRIS test. The Android build and both v2 signature checks passed. Ubuntu ARM64 ran 59 tests plus the DEB and AppImage UI exercises.
+
+The 267cbf7 local package also passed a second `EUTHOPIAR_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt scripts/check-linux-package.sh arch` run. The Arch container built the PKGBUILD, installed the result, loaded SQLite, mpv 0.42.0 and FFmpeg n9.1, then removed it.
+
+### Subtitle rendering under Linux
+
+On Debian 13 x64, SRT, ASS and WebVTT cues all lost U+1F680 with the system color font. The native libass trace isolated font fallback as the cause. See [font verification](font-verification.md) for the reproduction and corrected selection. A scope-limited Fontconfig configuration now supplies an unmodified SIL OFL outline font to the Linux worker. There is no system-wide font installation.
+
+* `python3 tests/stress/subtitle_fonts.py packaging/linux/subtitle-fonts` passed the font, license, glyph and rendered frame checks for all three formats.
+* `EUTHOPIAR_EXTERNAL_MPV=1 APPIMAGE=1 scripts/build-linux.sh` passed 59 tests in 1m 3s, schema comparison, native audits, three staged rendering checks and four local package checksums.
+* An isolated loopback addon under Xvfb served generated MP4 and one subtitle file per launch. Ran `QA_FORMAT="$format" python3 -IB ../work/sub-case/x11.py --isolated-xvfb "$staged/bin/Euthopiar"` for srt, ass and vtt. All three returned HTTP 200 for subtitles and exited cleanly. Inspection of each paused frame confirmed the missing box was replaced by the outline rocket.
+
+* `EUTHOPIAR_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt scripts/check-linux-package.sh debian` passed on the font-enabled DEB with mpv 0.35.1, offline progress 2416 ms and low-storage progress 3250 ms. Both modes passed MPRIS and Escape checks. The noexec test reclaimed 41943040 bytes and preserved saved and partial downloads. Uninstall passed.
+* The upstream OFL file contained one trailing space on line 21. Removed only the trailing space, recorded the resulting packaged license hash and reran `python3 tests/stress/subtitle_fonts.py packaging/linux/subtitle-fonts`. SRT, ASS and WebVTT all passed. The font bytes are unchanged.
+
+The Ubuntu x64 job for 267cbf7 passed 59 tests. The isolated restart exercise repeated the local cumulative GET counts of 1, 1, 2 with three integrity failures recovered on the third launch. Docker bridge peers passed mDNS, directed UDP, pairing and bidirectional WebSocket tests. The Ubuntu 22.04 DEB passed the 384 MiB noexec check including preservation of downloads. The Fedora 45 RPM installation, runtime and uninstall checks also passed.

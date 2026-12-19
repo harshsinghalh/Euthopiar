@@ -44,3 +44,15 @@ for weight in regular semibold bold; do
     -Dskiko.library.path="$APP" -cp "$APP/*" FontCheck.java "$PWD/sans_$weight.ttf"
 done
 ```
+
+## Packaged application check
+
+On a Debian 13 x64 host with the font families above, the Linux app image prepared for 267cbf7 rendered `Amélie 星の旅 أهلاً नमस्ते 🚀` on Home and Details without visible missing glyphs. The Details description also displayed `A film · 电影 · أهلاً وسهلاً · सिनेमा · 🎬 • 2026`. The loopback addon used a locally generated FFmpeg test pattern. Both screens were inspected in a 1240 by 820 window under Xvfb. The samples cover the Compose text path only. Subtitle font selection is handled by the media runtime and Windows still needs a separate visual check.
+
+## Linux subtitle fallback regression
+
+A loopback Stremio addon returned a direct synthetic MP4 with a subtitle URL and request header. Each test used the same visible cue `Amélie 星の旅 أهلاً नमस्ते 🚀` in one format. FFmpeg converted the SRT input to ASS and WebVTT for the other runs. In the 267cbf7 Linux package the last character rendered as a box in all three formats. A native trace with `mpv --no-config --vo=x11 --sub-file=test.srt --msg-level=ass=trace,sub=trace test.mp4` reported no usable fallback for glyph 0x1F680. Adding only a font directory still let Fontconfig prefer a color font.
+
+The worker-specific configuration loads the distribution's font rules, includes the bundled Noto Emoji outline font, and excludes the incompatible Noto Color Emoji family for libass. The Compose UI retains the host's color font. A custom FONTCONFIG_FILE or FONTCONFIG_PATH takes precedence. After the fix, the native trace selected NotoEmoji-Regular. Screens captured during each packaged playback showed the outline rocket alongside the other scripts in all three formats.
+
+Run `python3 tests/stress/subtitle_fonts.py packaging/linux/subtitle-fonts` from the repository root with Fontconfig and an FFmpeg build supporting libass. The Linux packaging step runs this against its staged directory as well. It checks the font and license hashes, asks Fontconfig for the installed glyph, renders two frames of each format and rejects blank frames or a failed glyph fallback. This is a native rendering check. It does not establish complete script coverage or Windows subtitle behavior.

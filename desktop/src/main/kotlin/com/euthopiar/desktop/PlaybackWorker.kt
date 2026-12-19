@@ -41,6 +41,15 @@ internal class PlaybackWorker(window: Long) : MediaEngine {
                         // Never let the child open a second, independent Wayland surface.
                         environment().remove("WAYLAND_DISPLAY")
                         environment().remove("WAYLAND_SOCKET")
+                        // Skia can render color emoji. Only the libass process needs the
+                        // outline fallback, and explicit user Fontconfig settings win.
+                        val resources = System.getProperty("compose.application.resources.dir")
+                        if (resources != null && "FONTCONFIG_FILE" !in environment() && "FONTCONFIG_PATH" !in environment()) {
+                            val config = Path.of(resources, "subtitle-fonts", "fonts.conf")
+                            if (config.isAbsolute && Files.isRegularFile(config) && Files.isRegularFile(Path.of("/etc/fonts/fonts.conf"))) {
+                                environment()["FONTCONFIG_FILE"] = config.toString()
+                            }
+                        }
                     }
                     .redirectError(ProcessBuilder.Redirect.INHERIT)
                     .redirectOutput(ProcessBuilder.Redirect.DISCARD).start()

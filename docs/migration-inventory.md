@@ -1272,3 +1272,7 @@ The desktop JNA 5.18.1 dependency bridges getComponentID and libmpv. It uses XDG
 ## Windows adaptive playback coverage
 
 The original desktop stress entry point generated MPEG-TS HLS and fragmented MP4 DASH inputs only on Linux. In the Windows job, windows_runtime.py provided a synthetic YUV4MPEG2 file, but AdaptiveStreamTest never received EUTHOPIAR_TEST_SEGMENTS. Use the same synthetic FFmpeg generator for both platforms, transport only the generated segments between CI jobs, and preserve the separate Windows native ABI and uncompressed playback checks. No media belongs in the repository or packages.
+
+## Linux subtitle font fallback
+
+Compose uses Skia and can draw the system color emoji font. Linux libmpv and libass use Fontconfig in the separate PlaybackWorker instead. A multilingual sample rendered U+1F680 correctly in Compose but as a missing glyph for SRT, ASS and WebVTT under Debian 13. mpv's sub=trace output showed no usable fallback even with Noto Color Emoji installed. Provide an unmodified SIL OFL outline font and select it only in the worker process. Preserve the caller's custom Fontconfig configuration, system settings and Android/Windows font loaders.
