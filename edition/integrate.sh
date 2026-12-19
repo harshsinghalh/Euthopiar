@@ -10,7 +10,7 @@ if git merge-base --is-ancestor "$upstream" HEAD; then
   exit 0
 fi
 common=$(git merge-base HEAD "$upstream") || { echo "History diverged. Manual review required."; exit 1; }
-branch=integration/euthopiar-${upstream:0:12}
+branch=integration/euthopiar-${upstream:0:12}-${base:0:10}
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then echo "upstream=$upstream" >> "$GITHUB_OUTPUT"; fi
 if ! git diff --quiet "$common" "$upstream" -- .github/workflows .github/actions edition sakuga.properties; then
   echo "Upstream touched automation or release metadata. Review before importing."
@@ -18,7 +18,7 @@ if ! git diff --quiet "$common" "$upstream" -- .github/workflows .github/actions
 fi
 git switch -c "$branch"
 if ! git -c core.hooksPath=/dev/null merge --no-edit --no-ff "$upstream"; then
-  git diff --name-only --diff-filter=U | tee /tmp/euthopiar-conflicts.txt
+  git diff --name-only --diff-filter=U
   git merge --abort
   test "$(git rev-parse HEAD)" = "$base"
   echo "Unresolved upstream changes. Stable code left intact."

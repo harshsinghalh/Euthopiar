@@ -34,6 +34,7 @@ internal class AmbientView(context: Context, private val host: PlayerView) : Vie
     private var pending = false
     private var epoch = 0
     private var valid = false
+    private var cornersOnly = false
     private var sides = true
     private var pausedAt = Long.MIN_VALUE
     private var failures = 0
@@ -52,6 +53,7 @@ internal class AmbientView(context: Context, private val host: PlayerView) : Vie
         epoch++
         light.clear()
         valid = false
+        cornersOnly = false
         pausedAt = Long.MIN_VALUE
         failures = 0
         removeCallbacks(tick)
@@ -77,7 +79,7 @@ internal class AmbientView(context: Context, private val host: PlayerView) : Vie
     }
 
     private fun clearLight() {
-        if (valid) { valid = false; light.clear(); invalidate() }
+        if (valid || cornersOnly) { valid = false; cornersOnly = false; light.clear(); invalidate() }
     }
 
     private fun capture() {
@@ -85,22 +87,29 @@ internal class AmbientView(context: Context, private val host: PlayerView) : Vie
         val player = host.player
         val texture = host.videoSurfaceView as? TextureView
         val hot = Build.VERSION.SDK_INT >= 29 && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE
-        val restricted = player?.currentMediaItem?.localConfiguration?.drmConfiguration != null ||
-            player?.currentTracks?.groups?.any { group ->
-                (0 until group.length).any { group.isTrackSelected(it) && group.getTrackFormat(it).drmInitData != null }
-            } == true
         if (!isShown || windowVisibility != VISIBLE || texture == null || !texture.isAvailable ||
-            player == null || restricted || hot || width == 0 || height == 0 ||
+            player == null || isProtected(player) || hot || width == 0 || height == 0 ||
             !prefs.getBoolean("enabled", true)) {
             clearLight()
             return schedule(800L)
         }
         texture.getDrawingRect(rect)
         host.offsetDescendantRectToMyCoords(texture, rect)
-        if (rect.isEmpty || (width - rect.width() < 4 && height - rect.height() < 4)) {
+        if (rect.isEmpty) {
             clearLight()
             return schedule(500L)
         }
+        // With no bars, round the image without reading or scaling a single video pixel.
+        if (width - rect.width() < 4 && height - rect.height() < 4) {
+            if (!cornersOnly) {
+                clearLight()
+                cornersOnly = true
+                window.set(0f, 0f, width.toFloat(), height.toFloat())
+                invalidate()
+            }
+            return schedule(500L)
+        }
+        if (cornersOnly) clearLight()
         val changed = window.left != rect.left.toFloat() || window.top != rect.top.toFloat() ||
             window.width() != rect.width().toFloat() || window.height() != rect.height().toFloat()
         if (changed) {
@@ -126,7 +135,15 @@ internal class AmbientView(context: Context, private val host: PlayerView) : Vie
                 source.release()
                 pending = false
                 if (epoch != id || !active || !isAttachedToWindow) return@request
-                val success = result == PixelCopy.SUCCESS
+                if (host.player !== player || isProtected(player) || texture.surfaceTexture !== textureSource) {
+                    clearLight()
+                    return@request schedule(500L)
+                }
+                // Some TextureView producers already consumed the queued buffer.
+                // Never retry a protected or invalid surface using this path.
+                val success = result == PixelCopy.SUCCESS ||
+                    (result == PixelCopy.ERROR_SOURCE_NO_DATA && texture.isAvailable &&
+                        runCatching { texture.getBitmap(samples) === samples }.getOrDefault(false))
                 if (success) {
                     runCatching { renderField() }.onSuccess {
                         valid = true
@@ -147,6 +164,12 @@ internal class AmbientView(context: Context, private val host: PlayerView) : Vie
             schedule(1200L)
         }
     }
+
+    private fun isProtected(player: androidx.media3.common.Player): Boolean =
+        player.currentMediaItem?.localConfiguration?.drmConfiguration != null ||
+            player.currentTracks.groups.any { group ->
+                (0 until group.length).any { group.isTrackSelected(it) && group.getTrackFormat(it).drmInitData != null }
+            }
 
     private fun renderField() {
         downsample.clear()
@@ -183,7 +206,7 @@ internal class AmbientView(context: Context, private val host: PlayerView) : Vie
 
     private val target = Rect()
     override fun onDraw(canvas: Canvas) {
-        if (!valid || !active) return
+        if ((!valid && !cornersOnly) || !active) return
         val r = EdgeLight.radius(window.width(), window.height(),
             resources.displayMetrics.density * prefs.getInt("radius", 16).coerceIn(0, 36))
         mask.reset()
@@ -191,7 +214,7 @@ internal class AmbientView(context: Context, private val host: PlayerView) : Vie
         val saved = canvas.save()
         canvas.clipOutPath(mask)
         target.set(0,0,width,height)
-        canvas.drawBitmap(field, null, target, paint)
+        if (cornersOnly) canvas.drawColor(Color.BLACK) else canvas.drawBitmap(field, null, target, paint)
         canvas.restoreToCount(saved)
     }
 }

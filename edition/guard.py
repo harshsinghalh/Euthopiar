@@ -6,7 +6,7 @@ assets = Path('app/src/main/assets/sakuga')
 checks = {
     'ui/player/PlayerScreen.kt': ['AmbientView(ctx, this)', 'glow?.enable(!isInPip','view.player = null'],
     'ui/player/PlayerControls.kt':['SakugaRail(', 'DockGlassIcon(', 'pressState = playPress', 'setProgress {'],
-    'ui/player/ambient/AmbientView.kt':['PixelCopy.request', 'Bitmap.Config.RGBA_F16','mask.addRoundRect','drmInitData'],
+    'ui/player/ambient/AmbientView.kt':['PixelCopy.request', 'Bitmap.Config.RGBA_F16','mask.addRoundRect','drmInitData','cornersOnly','PixelCopy.ERROR_SOURCE_NO_DATA'],
     'ui/player/ambient/EdgeLight.kt':['LightPolicy.predict(', 'const val ZONES = 12'],
     'ui/player/Sakuga.kt':['allowFileAccess = false','allowContentAccess = false', 'shouldInterceptRequest'],
     'ui/settings/pages/PlaybackSettingsPage.kt':['EffectsActivity::class.java'],
