@@ -88,7 +88,7 @@ fun UpdateSettingsPage(
     val dialogRelease = activeDialogRelease ?: availableRelease ?: upToDateRelease
 
     SettingsScaffold(
-        title = "Application Updates",
+        title = "Sakuga updates",
         onBack = onBack,
         modifier = modifier,
         overlay = { hazeState ->
@@ -157,7 +157,7 @@ fun UpdateSettingsPage(
                     val statusHeadline = when (val state = updateState) {
                         is UpdateCheckState.Checking -> "Checking for updates..."
                         is UpdateCheckState.UpdateAvailable -> "Update v${state.release.versionName} Available"
-                        is UpdateCheckState.UpToDate -> "Euthopiar is up to date"
+                        is UpdateCheckState.UpToDate -> "No newer compatible release"
                         is UpdateCheckState.Error -> "Update check failed"
                         is UpdateCheckState.Idle -> "Current Version: v$currentVersion"
                     }
@@ -250,7 +250,7 @@ fun UpdateSettingsPage(
 
         OpenSettingsToggleRow(
             title = "Automatic Update Checks",
-            subtitle = "Check GitHub Releases automatically when launching Euthopiar",
+            subtitle = "Check harshsinghalh/Euthopiar when the app starts",
             checked = autoCheckUpdates,
             onCheckedChange = { enabled ->
                 scope.launch {
@@ -262,7 +262,7 @@ fun UpdateSettingsPage(
 
         OpenSettingsToggleRow(
             title = "Receive Pre-Release Updates",
-            subtitle = "Include beta and release-candidate builds from GitHub",
+            subtitle = "Include beta builds alongside stable releases",
             checked = includePrereleases,
             onCheckedChange = { enabled ->
                 scope.launch {
@@ -273,6 +273,21 @@ fun UpdateSettingsPage(
             hazeState = hazeState
         )
 
+        if (includePrereleases) {
+            val edition = remember { context.getSharedPreferences("edition", 0) }
+            var nightly by remember { mutableStateOf(edition.getBoolean("nightly", false)) }
+            OpenSettingsToggleRow(
+                title = "Nightly builds",
+                subtitle = "Include experimental builds from this fork",
+                checked = nightly,
+                onCheckedChange = {
+                    nightly = it
+                    edition.edit().putBoolean("nightly", it).apply()
+                    scope.launch { updateManager.checkForUpdates(forceManual = true) }
+                },
+                hazeState = hazeState
+            )
+        }
         // Section 2: Latest Release Information
         OpenSettingsSectionHeader(title = "Latest Release Information")
 

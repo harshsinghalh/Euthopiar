@@ -94,6 +94,7 @@ fun PlaybackSettingsPage(
     viewModel: PlaybackSettingsViewModel = viewModel(),
     modifier: Modifier = Modifier
 ) {
+    val screenContext = androidx.compose.ui.platform.LocalContext.current
     val haptic = LocalHapticFeedback.current
     val reduceMotion = LocalReduceMotion.current
 
@@ -190,6 +191,19 @@ fun PlaybackSettingsPage(
             bufferSizeMb = bufferSizeMb,
             seekInterval = seekInterval,
             hazeState = hazeState
+        )
+
+        OpenSettingsSectionHeader(title = "Player effects")
+        val openEffects = {
+            screenContext.startActivity(android.content.Intent(screenContext, com.euthopiar.ui.player.EffectsActivity::class.java))
+        }
+        OpenSettingsRow(
+            title = "Ambient light and motion",
+            subtitle = "Adjust light, corner radius and the Sakuga timeline",
+            onClick = openEffects,
+            trailingContent = {
+                SettingsPillButton(text = "Edit", isSolidWhite = false, onClick = openEffects, hazeState = hazeState)
+            }
         )
 
         // Section 1: Streaming & Quality
@@ -738,11 +752,12 @@ fun PlaybackSettingsPage(
         if (showResetDialog) {
             EuthopiarGlassDialog(
                 title = "Reset playback defaults?",
-                message = "This will return video stream quality, buffer memory allocation, seek jump intervals, countdown automations, and closed-caption styles to their original defaults.",
+                message = "This will return video stream quality, buffer memory allocation, seek jump intervals, countdown automations, player effects and closed-caption styles to their original defaults.",
                 confirmText = "Reset defaults",
                 dismissText = "Cancel",
                 onConfirm = {
                     try { haptic.performHapticFeedback(HapticFeedbackType.LongPress) } catch (_: Exception) {}
+                    screenContext.getSharedPreferences("cinema", 0).edit().clear().apply()
                     viewModel.resetDefaults()
                     showResetDialog = false
                 },

@@ -91,6 +91,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.euthopiar.ui.player.ambient.AmbientView
 import com.euthopiar.core.model.MediaType
 import com.euthopiar.ui.theme.*
 import dev.chrisbanes.haze.hazeSource
@@ -588,6 +589,7 @@ fun PlayerScreen(
                         .inflate(R.layout.euthopiar_player_view, FrameLayout(ctx), false) as PlayerView).apply {
                         this.player = exoPlayer
                         useController = false
+                        addView(AmbientView(ctx, this), FrameLayout.LayoutParams(-1, -1))
                         subtitleView?.visibility = android.view.View.GONE
                         resizeMode = when (uiState.aspectRatioMode) {
                             AspectRatioMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -597,13 +599,20 @@ fun PlayerScreen(
                         }
                     }
                 },
+                onRelease = { view ->
+                    (view.getChildAt(view.childCount - 1) as? AmbientView)?.enable(false)
+                    view.player = null
+                },
                 update = { view ->
+                    val glow = view.getChildAt(view.childCount - 1) as? AmbientView
                     if (view.player !== exoPlayer) {
+                        glow?.enable(false)
                         view.player = exoPlayer
                     }
                     if (view.subtitleView?.visibility != android.view.View.GONE) {
                         view.subtitleView?.visibility = android.view.View.GONE
                     }
+                    glow?.enable(!isInPip && !uiState.isLoading && uiState.aspectRatioMode != AspectRatioMode.STRETCH)
                     val targetResizeMode = when (uiState.aspectRatioMode) {
                         AspectRatioMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                         AspectRatioMode.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_FIT

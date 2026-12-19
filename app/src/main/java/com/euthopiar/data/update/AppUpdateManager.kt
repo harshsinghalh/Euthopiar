@@ -7,7 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.compose.runtime.Immutable
 import androidx.core.content.FileProvider
-import com.euthopiar.core.network.DohDns
+import kotlinx.coroutines.sync.withLock
 import com.euthopiar.data.preferences.PreferencesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,22 +22,17 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object AppUpdateConfig {
-    const val GITHUB_OWNER = "TheARCreactorGUY"
+    const val GITHUB_OWNER = "harshsinghalh"
     const val GITHUB_REPO = "Euthopiar"
-    const val GITHUB_REPO_FALLBACK = "Euthopiar-"
     const val GITHUB_REPO_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO"
     const val GITHUB_RELEASES_URL = "$GITHUB_REPO_URL/releases"
-    const val GITHUB_LATEST_API_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
     const val GITHUB_ALL_RELEASES_API_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases"
-    const val GITHUB_LATEST_FALLBACK_API_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO_FALLBACK/releases/latest"
-    const val GITHUB_ALL_FALLBACK_API_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO_FALLBACK/releases"
 }
 
 @Immutable
@@ -50,7 +45,8 @@ data class ReleaseInfo(
     val htmlUrl: String,
     val apkDownloadUrl: String?,
     val apkSizeBytes: Long = 0L,
-    val isPrerelease: Boolean = false
+    val isPrerelease: Boolean = false,
+    val digest: String = ""
 )
 
 sealed interface UpdateCheckState {
@@ -66,34 +62,6 @@ sealed interface ApkDownloadState {
     data class Downloading(val progressFraction: Float, val downloadedBytes: Long, val totalBytes: Long) : ApkDownloadState
     data class ReadyToInstall(val apkFile: File) : ApkDownloadState
     data class Error(val message: String) : ApkDownloadState
-}
-
-fun isRemoteVersionNewer(currentVersion: String, remoteTag: String): Boolean {
-    val cleanCurrent = currentVersion.trim().removePrefix("v").removePrefix("V")
-    val cleanRemote = remoteTag.trim().removePrefix("v").removePrefix("V")
-
-    val currentCore = cleanCurrent.substringBefore("-").substringBefore("+")
-    val remoteCore = cleanRemote.substringBefore("-").substringBefore("+")
-
-    val currentParts = currentCore.split(".").mapNotNull { it.toIntOrNull() }
-    val remoteParts = remoteCore.split(".").mapNotNull { it.toIntOrNull() }
-
-    val maxLen = maxOf(currentParts.size, remoteParts.size)
-    for (i in 0 until maxLen) {
-        val curr = currentParts.getOrElse(i) { 0 }
-        val rem = remoteParts.getOrElse(i) { 0 }
-        if (rem > curr) return true
-        if (rem < curr) return false
-    }
-
-    val currentHasPreRelease = cleanCurrent.contains("-") && !cleanCurrent.contains("-stable", ignoreCase = true)
-    val remoteHasPreRelease = cleanRemote.contains("-") && !cleanRemote.contains("-stable", ignoreCase = true)
-
-    if (currentHasPreRelease && !remoteHasPreRelease) {
-        return true
-    }
-
-    return false
 }
 
 class AppUpdateManager private constructor(private val context: Context) {
@@ -121,160 +89,63 @@ class AppUpdateManager private constructor(private val context: Context) {
         }
     }
 
-    suspend fun checkForUpdates(forceManual: Boolean = false) {
+    private val checkLock = kotlinx.coroutines.sync.Mutex()
+    private val transfer = java.util.concurrent.atomic.AtomicBoolean()
+    private val client by lazy {
+        okhttp3.OkHttpClient.Builder().followSslRedirects(false)
+            .callTimeout(5, java.util.concurrent.TimeUnit.MINUTES).build()
+    }
+    @Volatile private var verified: Pair<ReleaseInfo, File>? = null
+
+    suspend fun checkForUpdates(forceManual: Boolean = false) = checkLock.withLock {
         _updateState.value = UpdateCheckState.Checking
         val currentVersion = getCurrentVersionName()
-
         withContext(Dispatchers.IO) {
             try {
-                val includePrereleases = preferencesRepository.includePrereleases.first()
-                val client = DohDns.sharedBaseClient
-
-                var releaseJson: JSONObject? = null
-
-                if (!includePrereleases) {
-                    val request = Request.Builder()
-                        .url(AppUpdateConfig.GITHUB_LATEST_API_URL)
-                        .header("Accept", "application/vnd.github+json")
-                        .header("User-Agent", "Euthopiar-App")
-                        .build()
-
-                    client.newCall(request).execute().use { response ->
-                        if (response.isSuccessful) {
-                            val body = response.body?.string()
-                            if (!body.isNullOrBlank()) {
-                                releaseJson = JSONObject(body)
-                            }
-                        } else if (response.code == 404) {
-                            // Fallback to legacy repo if rename hasn't fully propagated
-                            val fallbackReq = Request.Builder()
-                                .url(AppUpdateConfig.GITHUB_LATEST_FALLBACK_API_URL)
-                                .header("Accept", "application/vnd.github+json")
-                                .header("User-Agent", "Euthopiar-App")
-                                .build()
-                            client.newCall(fallbackReq).execute().use { fbResponse ->
-                                if (fbResponse.isSuccessful) {
-                                    val fbBody = fbResponse.body?.string()
-                                    if (!fbBody.isNullOrBlank()) {
-                                        releaseJson = JSONObject(fbBody)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                val beta = preferencesRepository.includePrereleases.first()
+                val nightly = context.getSharedPreferences("edition", 0).getBoolean("nightly", false)
+                val request = Request.Builder().url(AppUpdateConfig.GITHUB_ALL_RELEASES_API_URL + "?per_page=100")
+                    .header("Accept", "application/vnd.github+json").build()
+                val releases = client.newCall(request).execute().use { response ->
+                    check(response.isSuccessful) { "GitHub returned HTTP ${response.code}" }
+                    JSONArray(requireNotNull(response.body).string())
                 }
-
-                // If latest release was not found (404, or prereleases requested), query all releases
-                if (releaseJson == null) {
-                    val request = Request.Builder()
-                        .url(AppUpdateConfig.GITHUB_ALL_RELEASES_API_URL)
-                        .header("Accept", "application/vnd.github+json")
-                        .header("User-Agent", "Euthopiar-App")
-                        .build()
-
-                    client.newCall(request).execute().use { response ->
-                        if (response.isSuccessful) {
-                            val body = response.body?.string()
-                            if (!body.isNullOrBlank()) {
-                                val array = JSONArray(body)
-                                for (i in 0 until array.length()) {
-                                    val obj = array.getJSONObject(i)
-                                    if (obj.optBoolean("draft", false)) continue
-                                    val isPre = obj.optBoolean("prerelease", false)
-                                    if (includePrereleases || !isPre) {
-                                        releaseJson = obj
-                                        break
-                                    }
-                                }
-                            }
-                        } else if (response.code == 404) {
-                            val fallbackReq = Request.Builder()
-                                .url(AppUpdateConfig.GITHUB_ALL_FALLBACK_API_URL)
-                                .header("Accept", "application/vnd.github+json")
-                                .header("User-Agent", "Euthopiar-App")
-                                .build()
-                            client.newCall(fallbackReq).execute().use { fbResponse ->
-                                if (fbResponse.isSuccessful) {
-                                    val fbBody = fbResponse.body?.string()
-                                    if (!fbBody.isNullOrBlank()) {
-                                        val array = JSONArray(fbBody)
-                                        for (i in 0 until array.length()) {
-                                            val obj = array.getJSONObject(i)
-                                            if (obj.optBoolean("draft", false)) continue
-                                            val isPre = obj.optBoolean("prerelease", false)
-                                            if (includePrereleases || !isPre) {
-                                                releaseJson = obj
-                                                break
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
+                val release = (0 until releases.length()).asSequence().mapNotNull { i ->
+                    val json = releases.optJSONObject(i) ?: return@mapNotNull null
+                    val tag = json.optString("tag_name")
+                    val pre = json.optBoolean("prerelease")
+                    if (json.optBoolean("draft", true) || !EditionRelease.eligible(tag, pre, beta, nightly))
+                        return@mapNotNull null
+                    parseReleaseInfo(json, tag, pre)
+                }.maxByOrNull { EditionRelease.code(it.tagName)!! }
                 preferencesRepository.setLastUpdateCheckTimestamp(System.currentTimeMillis())
-
-                if (releaseJson == null) {
-                    _updateState.value = UpdateCheckState.UpToDate(currentVersion, null)
-                    return@withContext
-                }
-
-                val release = parseReleaseInfo(releaseJson)
-                if (isRemoteVersionNewer(currentVersion, release.tagName)) {
-                    _updateState.value = UpdateCheckState.UpdateAvailable(release, currentVersion)
-                } else {
-                    _updateState.value = UpdateCheckState.UpToDate(currentVersion, release)
-                }
+                _updateState.value = if (release != null && isRemoteVersionNewer(currentVersion, release.tagName)) {
+                    UpdateCheckState.UpdateAvailable(release, currentVersion)
+                } else UpdateCheckState.UpToDate(currentVersion, release)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _updateState.value = UpdateCheckState.Idle
+                throw e
             } catch (e: Exception) {
-                if (forceManual) {
-                    _updateState.value = UpdateCheckState.Error(e.message ?: "Failed to check for updates")
-                } else {
-                    _updateState.value = UpdateCheckState.UpToDate(currentVersion, null)
-                }
+                _updateState.value = UpdateCheckState.Error(if (forceManual)
+                    e.message ?: "Could not check GitHub" else "Unable to check for Sakuga updates")
             }
         }
     }
 
-    private fun parseReleaseInfo(json: JSONObject): ReleaseInfo {
-        val tagName = json.optString("tag_name", "").ifBlank { "v1.0.0" }
-        val versionName = tagName.removePrefix("v").removePrefix("V")
-        val releaseTitle = json.optString("name", "").ifBlank { tagName }
-        val changelog = json.optString("body", "").ifBlank { "Bug fixes and performance improvements." }
-        val rawPublishedAt = json.optString("published_at", "")
-        val publishedAt = formatPublishedDate(rawPublishedAt)
-        val htmlUrl = json.optString("html_url", AppUpdateConfig.GITHUB_RELEASES_URL)
-        val isPrerelease = json.optBoolean("prerelease", false)
-
-        var apkDownloadUrl: String? = null
-        var apkSizeBytes = 0L
-
-        val assets = json.optJSONArray("assets")
-        if (assets != null) {
-            for (i in 0 until assets.length()) {
-                val asset = assets.getJSONObject(i)
-                val assetName = asset.optString("name", "")
-                if (assetName.endsWith(".apk", ignoreCase = true)) {
-                    apkDownloadUrl = asset.optString("browser_download_url", null)
-                    apkSizeBytes = asset.optLong("size", 0L)
-                    break
-                }
-            }
-        }
-
-        return ReleaseInfo(
-            tagName = tagName,
-            versionName = versionName,
-            releaseTitle = releaseTitle,
-            changelog = changelog,
-            publishedAt = publishedAt,
-            htmlUrl = htmlUrl,
-            apkDownloadUrl = apkDownloadUrl,
-            apkSizeBytes = apkSizeBytes,
-            isPrerelease = isPrerelease
-        )
+    private fun parseReleaseInfo(json: JSONObject, tag: String, pre: Boolean): ReleaseInfo? {
+        val assets = json.optJSONArray("assets") ?: return null
+        val asset = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+            .singleOrNull { it.optString("name") == EditionRelease.asset(tag) && it.optString("state") == "uploaded" }
+            ?: return null
+        val url = asset.optString("browser_download_url")
+        val digest = asset.optString("digest")
+        val size = asset.optLong("size")
+        if (!EditionRelease.matches(tag, size, digest, url, AppUpdateConfig.GITHUB_REPO_URL)) return null
+        return ReleaseInfo(tag, tag.removePrefix("v"), json.optString("name").ifBlank { tag },
+            json.optString("body").take(12000), formatPublishedDate(json.optString("published_at")),
+            AppUpdateConfig.GITHUB_RELEASES_URL + "/tag/" + tag, url, size, pre, digest)
     }
+
 
     private fun formatPublishedDate(isoStr: String): String {
         if (isoStr.isBlank()) return "Recently"
@@ -287,117 +158,114 @@ class AppUpdateManager private constructor(private val context: Context) {
         }
     }
 
-    fun downloadAndInstallUpdate(release: ReleaseInfo) {
-        val downloadUrl = release.apkDownloadUrl
-        if (downloadUrl.isNullOrBlank()) {
-            openInBrowser(release.htmlUrl)
-            return
+    @Suppress("DEPRECATION")
+    private fun verify(apk: File, release: ReleaseInfo) {
+        val pm = context.packageManager
+        val modern = Build.VERSION.SDK_INT >= 28
+        val flags = if (modern) android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+                    else android.content.pm.PackageManager.GET_SIGNATURES
+        val installed = pm.getPackageInfo(context.packageName, flags)
+        val next = requireNotNull(pm.getPackageArchiveInfo(apk.absolutePath, flags)) { "Unreadable APK" }
+        fun android.content.pm.PackageInfo.signers() =
+            (if (Build.VERSION.SDK_INT >= 28) signingInfo?.apkContentsSigners else signatures)?.toSet().orEmpty()
+        fun android.content.pm.PackageInfo.code() =
+            if (Build.VERSION.SDK_INT >= 28) longVersionCode else versionCode.toLong()
+        require(next.packageName == installed.packageName && next.versionName == release.versionName &&
+            next.code() == EditionRelease.code(release.tagName)?.toLong() && next.code() > installed.code()) {
+            "Wrong application or build number"
         }
+        require((next.applicationInfo?.minSdkVersion ?: Int.MAX_VALUE) <= Build.VERSION.SDK_INT) {
+            "This device requires a newer Android version"
+        }
+        require(installed.signers().isNotEmpty() && installed.signers() == next.signers()) {
+            "This update uses a different signing certificate"
+        }
+    }
 
+    fun downloadAndInstallUpdate(release: ReleaseInfo) {
+        if (!transfer.compareAndSet(false, true)) return
         scope.launch(Dispatchers.IO) {
+            var pending: File? = null
             try {
-                _downloadState.value = ApkDownloadState.Downloading(0f, 0L, release.apkSizeBytes)
-                val updatesDir = File(context.cacheDir, "updates")
-                if (!updatesDir.exists()) {
-                    updatesDir.mkdirs()
-                }
-
-                val apkFile = File(updatesDir, "Euthopiar-${release.versionName}.apk")
-                if (apkFile.exists()) {
-                    apkFile.delete()
-                }
-
-                val client = DohDns.sharedBaseClient
-                val request = Request.Builder()
-                    .url(downloadUrl)
-                    .header("User-Agent", "Euthopiar-App")
-                    .build()
-
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        _downloadState.value = ApkDownloadState.Error("HTTP download error: ${response.code}")
-                        return@launch
-                    }
-
-                    val body = response.body ?: run {
-                        _downloadState.value = ApkDownloadState.Error("Empty response body from GitHub")
-                        return@launch
-                    }
-
-                    val totalBytes = if (body.contentLength() > 0) body.contentLength() else release.apkSizeBytes
-                    var downloadedBytes = 0L
-
+                require(EditionRelease.matches(release.tagName, release.apkSizeBytes, release.digest,
+                    release.apkDownloadUrl, AppUpdateConfig.GITHUB_REPO_URL) &&
+                    isRemoteVersionNewer(getCurrentVersionName(), release.tagName)) { "Invalid update" }
+                verified = null
+                val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+                val file = File(dir, EditionRelease.asset(release.tagName))
+                dir.listFiles()?.filter { it.name.endsWith(".apk") || it.name.endsWith(".part") }?.forEach { it.delete() }
+                val temp = File.createTempFile("edition-", ".part", dir)
+                pending = temp
+                val size = release.apkSizeBytes
+                _downloadState.value = ApkDownloadState.Downloading(0f, 0L, size)
+                client.newCall(Request.Builder().url(requireNotNull(release.apkDownloadUrl)).build()).execute().use { response ->
+                    check(response.isSuccessful && response.request.url.isHttps &&
+                        response.request.url.host in setOf("github.com", "release-assets.githubusercontent.com",
+                            "objects.githubusercontent.com")) { "Could not retrieve the GitHub release" }
+                    val body = requireNotNull(response.body)
+                    require(body.contentLength() in listOf(-1L, size)) { "Unexpected APK size" }
+                    var total = 0L
+                    var last = 0L
                     body.byteStream().use { input ->
-                        FileOutputStream(apkFile).use { output ->
-                            val buffer = ByteArray(8 * 1024)
-                            var bytesRead: Int
-                            var lastProgressUpdate = 0L
-
-                            while (input.read(buffer).also { bytesRead = it } != -1) {
-                                output.write(buffer, 0, bytesRead)
-                                downloadedBytes += bytesRead
-
-                                val now = System.currentTimeMillis()
-                                if (now - lastProgressUpdate > 100 || downloadedBytes == totalBytes) {
-                                    lastProgressUpdate = now
-                                    val fraction = if (totalBytes > 0) {
-                                        (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f)
-                                    } else {
-                                        0f
-                                    }
-                                    _downloadState.value = ApkDownloadState.Downloading(fraction, downloadedBytes, totalBytes)
+                        temp.outputStream().buffered().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n == -1) break
+                                total += n
+                                require(total <= size) { "APK exceeded its declared size" }
+                                output.write(buffer, 0, n)
+                                if (total - last >= 262144 || total == size) {
+                                    _downloadState.value = ApkDownloadState.Downloading(total.toFloat() / size, total, size)
+                                    last = total
                                 }
                             }
-                            output.flush()
                         }
                     }
                 }
-
-                _downloadState.value = ApkDownloadState.ReadyToInstall(apkFile)
-                withContext(Dispatchers.Main) {
-                    triggerInstallApk(apkFile, release.htmlUrl)
-                }
+                EditionRelease.checkBytes(temp, size, release.digest)
+                check(temp.renameTo(file)) { "Cannot store update" }
+                pending = file
+                verify(file, release)
+                verified = release to file
+                pending = null
+                _downloadState.value = ApkDownloadState.ReadyToInstall(file)
+                withContext(Dispatchers.Main) { requestInstall(file) }
             } catch (e: Exception) {
                 _downloadState.value = ApkDownloadState.Error(e.message ?: "Download failed")
+            } finally {
+                pending?.delete()
+                transfer.set(false)
             }
         }
     }
 
     fun triggerInstallApk(apkFile: File, fallbackUrl: String) {
-        try {
-            if (!apkFile.exists()) {
-                openInBrowser(fallbackUrl)
-                return
-            }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (!context.packageManager.canRequestPackageInstalls()) {
-                    val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                        data = Uri.parse("package:${context.packageName}")
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
-                    context.startActivity(settingsIntent)
-                    return
-                }
-            }
-
-            val apkUri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                apkFile
-            )
-
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(apkUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-
-            context.startActivity(installIntent)
-        } catch (_: Exception) {
-            openInBrowser(fallbackUrl)
+        if (!transfer.compareAndSet(false, true)) return
+        scope.launch(Dispatchers.IO) {
+            try {
+                val (release, file) = requireNotNull(verified)
+                require(file == apkFile && fallbackUrl == release.htmlUrl) { "Please download the selected build again" }
+                EditionRelease.checkBytes(file, release.apkSizeBytes, release.digest)
+                verify(file, release)
+                withContext(Dispatchers.Main) { requestInstall(file) }
+            } catch (e: Exception) {
+                _downloadState.value = ApkDownloadState.Error(e.message ?: "Install failed")
+            } finally { transfer.set(false) }
         }
     }
+
+    private fun requestInstall(file: File) {
+        val intent = if (!context.packageManager.canRequestPackageInstalls()) {
+            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+        } else {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
 
     fun openInBrowser(url: String) {
         try {
