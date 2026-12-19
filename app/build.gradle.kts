@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -6,25 +8,33 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val edition = Properties().apply {
+    rootProject.file("sakuga.properties").inputStream().use { load(it) }
+}
+val channel = edition.getProperty("channel").also { require(it in listOf("stable", "beta", "nightly")) }
+val buildNumber = edition.getProperty("buildNumber").toInt()
+
 android {
     namespace = "com.euthopiar"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.euthopiar"
+        applicationId = "com.euthopiar.sakuga"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.9.2"
+        versionCode = buildNumber
+        versionName = "${edition.getProperty("upstreamVersion")}-sakuga.$buildNumber" +
+            (if (channel == "stable") "" else "-$channel")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
+        debug { applicationIdSuffix = ".debug" }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            // Release APKs are signed after testing, outside the Gradle process.
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

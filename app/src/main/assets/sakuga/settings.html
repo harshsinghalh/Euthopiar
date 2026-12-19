@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:">
+<title>Player effects</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f5ff;color:#1d1a4a;font:500 15px/1.45 system-ui,sans-serif;overflow-x:hidden}
+main{max-width:530px;margin:auto;padding:18px 22px 90px}
+h1{font-size:32px;letter-spacing:-1.2px;line-height:1.06;margin:0 0 18px}
+h2{font-size:17px;margin:0;letter-spacing:-.42px}
+p{color:#666388;margin:5px 0 10px;font-size:13px}
+nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+nav{margin-bottom:22px}nav button{background:transparent;color:#463fa5;border:0;padding:10px 2px;font:700 15px system-ui}
+#scene{position:relative;display:flex;justify-content:center;aspect-ratio:2.25;background:#0c0b1b;isolation:isolate;overflow:hidden;border-radius:20px;margin-bottom:20px}
+#scene:before{content:'';z-index:-1;position:absolute;inset:0;background:linear-gradient(100deg,#ef9139 6%,#ffcf6d 26%,#35184d 50%,#696cd9 85%);filter:blur(var(--blur,16px));opacity:var(--intensity,.68)}
+#scene svg{height:100%;width:74%;border-radius:var(--corner,16px);overflow:hidden}
+.row{padding:20px 0;border-bottom:1px solid #dcdbef}
+.row:last-child{border:none}
+#enabled{margin:0 4px;flex-shrink:0}
+.control{display:grid;justify-items:center;padding:25px 0;gap:10px;border-bottom:1px solid #dcdbef}
+.control h2,.control p{justify-self:start}
+.controls{display:grid;justify-items:center;gap:22px;padding:24px 0}
+sakuga-slider{display:block;width:calc(100% - 30px);--sk-slider-width:100%}
+#tabs{display:block;width:max-content;margin:8px auto 18px}
+#fx{display:grid;justify-items:center;gap:30px}
+#fx>div{min-height:160px;position:relative;display:grid;justify-items:center;align-content:center;gap:24px;width:100%;max-width:100%;border-bottom:1px solid #dcdbef;padding-bottom:22px}
+#fx small{font-size:12px;font-weight:750;text-transform:uppercase;letter-spacing:1.6px;color:#777395}
+#toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);z-index:100}
+#gallery[hidden],#settings[hidden]{display:none}
+#reset{font-size:13px}
+#feedback{font-size:13px;min-height:18px}
+</style>
+</head>
+<body>
+<main>
+<nav><button id="close">‹ Playback</button><span id="feedback" role="status"></span><button id="apply">Save</button></nav>
+<h1>Player effects</h1>
+<sakuga-tabs id="tabs" label="Player effects"><option value="settings">Appearance</option><option value="gallery">Motion library</option></sakuga-tabs>
+<section id="settings">
+<div id="scene" aria-label="Preview of independent amber and violet edge lights">
+<svg viewBox="0 0 298 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<defs><linearGradient id="sky" x1="0" x2="1" y1="1" y2="0"><stop stop-color="#ed8232"/><stop offset=".32" stop-color="#ffca78"/><stop offset=".64" stop-color="#d57893"/><stop offset="1" stop-color="#5450af"/></linearGradient></defs>
+<path fill="url(#sky)" d="M0 0H298V180H0Z"/><circle cx="84" cy="84" r="36" fill="#ffedb9"/>
+<path fill="#77436b" d="M0 100L30 88L70 120L135 81L168 106L216 60L262 101L298 68V180H0Z"/>
+<path fill="#3d2956" d="M0 93L64 136L89 130L138 145L216 103L246 120L298 94V180H0Z"/>
+<path fill="#181630" d="M0 130L74 164L156 152L205 160L298 127V180H0Z"/>
+<circle cx="149" cy="90" r="19" fill="#21133d" fill-opacity=".3" stroke="#fff" stroke-opacity=".72"/><path d="M145 82L156 90L145 98Z" fill="white"/></svg></div>
+<div class="row"><div><h2>Ambient light</h2><p>Reflect colours into the space around your video.</p></div><sakuga-toggle id="enabled" label="Ambient light"></sakuga-toggle></div>
+<div class="control"><h2>Light intensity</h2><sakuga-slider id="strength" label="Light intensity"></sakuga-slider></div>
+<div class="control"><h2>Diffusion</h2><sakuga-slider id="diffusion" label="Diffusion"></sakuga-slider></div>
+<div class="row"><div><h2>Corner radius</h2><p id="radiusText">Quarter circles</p></div><sakuga-stepper min="0" max="36" id="radius"></sakuga-stepper></div>
+<div class="control"><h2>Sampling rate</h2><sakuga-select id="quality" placeholder="Adaptive"><option value="0">Battery saver</option><option value="1">Adaptive</option><option value="2">High</option></sakuga-select><p>Power saving and thermal limits take priority.</p></div>
+<div class="controls"><sakuga-checkbox id="model">Local light model</sakuga-checkbox>
+<sakuga-checkbox id="motion">Sakuga timeline</sakuga-checkbox>
+<sakuga-button id="save">Save effects</sakuga-button>
+<sakuga-button variant="secondary" id="reset">Restore defaults</sakuga-button></div>
+<p>Lighting follows unprotected video in Fit mode. Set the radius to zero for square corners. Reduced motion keeps the native timeline.</p>
+</section>
+<section id="gallery" hidden>
+<p>Try the original interactions. These examples do not change your playback settings.</p>
+<div id="fx"></div>
+</section>
+<sakuga-toast id="toast"></sakuga-toast>
+</main>
+<script src="core.js"></script>
+<script src="tabs.js"></script><script src="button.js"></script><script src="slider.js"></script><script src="stepper.js"></script>
+<script src="select.js"></script><script src="toggle.js"></script><script src="checkbox.js"></script><script src="toast.js"></script>
+<script src="studio.js"></script>
+</body></html>

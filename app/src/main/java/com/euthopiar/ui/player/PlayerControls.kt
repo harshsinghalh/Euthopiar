@@ -109,6 +109,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -547,7 +548,7 @@ fun PlayerTopBar(
 /**
  * Center Playback Cluster (Section 3.2 & 3.3):
  * Horizontally centered at ~43% height.
- * Three elements: Rewind 10s (56 dp glass), Play/Pause (76 dp solid white circle), Forward 10s (56 dp glass).
+ * Three elements: Rewind 10s (56 dp glass), Play/Pause (76 dp glass circle), Forward 10s (56 dp glass).
  * Portrait: Play 68 dp, side buttons 48 dp, gaps 32 dp.
  * Buffering: thin spinner (2.5 dp stroke, 36 dp arc, 1.1s linear), 76 dp faint outer ring. Rewind/forward dim to 40%.
  */
@@ -683,7 +684,8 @@ fun PlayerCenterCluster(
                         )
                     }
 
-                    // Solid White Play/Pause Circle (THE ONLY solid white element)
+                    val playPress = rememberLiquidPressState()
+                    val playProgress = animateLiquidPressProgress(playPress.isPressed)
                     val playPauseLabel = stringResource(
                         if (isPlaying) R.string.library_action_pause else R.string.details_play
                     )
@@ -692,15 +694,19 @@ fun PlayerCenterCluster(
                             .size(playSize)
                             .playerPressable(
                                 enabled = !showBufferingSpinner,
-                                isWhiteElement = true,
+                                pressState = playPress,
+                                liquidSwellScale = EuthopiarMotionTokens.LiquidButtonSwellScaleCircle,
                                 role = Role.Button,
                                 onClickLabel = playPauseLabel,
                                 onClick = onTogglePlayPause
                             )
                             .tvFocusable(shape = CircleShape)
                             .then(if (playPauseFocusRequester != null) Modifier.focusRequester(playPauseFocusRequester) else Modifier)
-                            .clip(CircleShape)
-                            .background(Color.White),
+                            .videoOverlayGlass(
+                                shape = PlayerTokens.RadiusCircle,
+                                pressState = playPress,
+                                pressProgress = playProgress
+                            ),
                         contentAlignment = Alignment.Center
                     ) {
                         if (showBufferingSpinner) {
@@ -721,7 +727,7 @@ fun PlayerCenterCluster(
                                     contentDescription = stringResource(
                                         if (playing) R.string.library_action_pause else R.string.details_play
                                     ),
-                                    tint = PlayerTokens.LabelDark,
+                                    tint = Color.White,
                                     modifier = Modifier.size(PlayerTokens.IconPlayPause)
                                 )
                             }
@@ -894,7 +900,7 @@ fun BufferingSpinnerArc(
 
     Canvas(modifier = modifier.size(36.dp)) {
         drawArc(
-            color = PlayerTokens.LabelDark,
+            color = Color.White,
             startAngle = angle,
             sweepAngle = 270f,
             useCenter = false,
@@ -1048,6 +1054,8 @@ fun PlayerScrubber(
     val bufferedFraction = (bufferedPositionMs.toFloat() / effectiveDuration).coerceIn(0f, 1f)
 
     val reduceMotion = LocalReduceMotion.current
+    val useSakuga = !reduceMotion && rememberMotionEnabled()
+    var ready by remember(useSakuga) { mutableStateOf(false) }
     val trackHeight by animateDpAsState(
         targetValue = if (isDragging) 6.dp else 4.dp,
         animationSpec = if (reduceMotion) snap() else spring(
@@ -1074,9 +1082,12 @@ fun PlayerScrubber(
         var componentWidthPx by remember { mutableFloatStateOf(0f) }
         var bubbleWidthPx by remember { mutableFloatStateOf(0f) }
 
+        if (useSakuga) {
+            SakugaRail(activeFraction, bufferedFraction, displayPositionMs, isDragging) { ready = it }
+        }
         // Dynamic Floating Seek Bubble: tracks thumb position horizontally
         AnimatedVisibility(
-            visible = isDragging && componentWidthPx > 0f,
+            visible = !ready && isDragging && componentWidthPx > 0f,
             enter = if (reduceMotion) {
                 fadeIn(tween(PlayerTokens.ReduceMotionFadeInMs))
             } else {
@@ -1138,6 +1149,12 @@ fun PlayerScrubber(
                 .semantics {
                     this.progressBarRangeInfo = ProgressBarRangeInfo(activeFraction, 0f..1f)
                     this.contentDescription = progressDesc
+                    setProgress { fraction ->
+                        val target = (fraction.coerceIn(0f,1f) * effectiveDuration).toLong()
+                        currentOnScrubStart(target)
+                        currentOnScrubEnd(target)
+                        true
+                    }
                 }
                 .pointerInput(Unit) {
                     awaitEachGesture {
@@ -1171,6 +1188,7 @@ fun PlayerScrubber(
                     }
                 }
         ) {
+            if (ready) return@Canvas
             val width = size.width
             val centerY = size.height / 2f
             val h = trackHeight.toPx()
@@ -1207,7 +1225,7 @@ fun PlayerScrubber(
 
             // Knob: 12 dp white circle (grows to 16 dp)
             val knobR = knobSize.toPx() / 2f
-            val knobX = playedWidth.coerceIn(knobR, width - knobR)
+            val knobX = playedWidth.coerceIn(minOf(knobR, width / 2f), maxOf(width / 2f, width - knobR))
             drawCircle(
                 color = Color.White,
                 radius = knobR,
@@ -1219,7 +1237,7 @@ fun PlayerScrubber(
 
 /**
  * Expandable Action Dock (Section 3.5 & 3.6).
- * Beneath timeline (8 dp gap), 44 dp tall, bare outline icons at 22 dp in 40 dp targets on bottom scrim.
+ * Beneath timeline (8 dp gap), 44 dp tall, 32 dp glass circles in 48 dp targets on bottom scrim.
  * Dedicated separate buttons for Audio and Subtitles. Speed & Fit removed (available above timeline).
  * Expander chevron in 32 dp glass circle. Timecode pinned at far right.
  */
@@ -1277,7 +1295,7 @@ fun PlayerActionDock(
             horizontalArrangement = Arrangement.spacedBy(Dimens.spacing2)
         ) {
             // 1. Audio Button
-            DockBareIcon(
+            DockGlassIcon(
                 iconRes = R.drawable.ic_player_audio,
                 contentDescription = stringResource(R.string.player_audio_tracks_desc),
                 hasDot = activeSidePanel == PlayerSidePanelType.AUDIO,
@@ -1288,7 +1306,7 @@ fun PlayerActionDock(
             )
 
             // 2. Subtitles Button
-            DockBareIcon(
+            DockGlassIcon(
                 iconRes = R.drawable.ic_player_subtitles,
                 contentDescription = stringResource(R.string.player_subtitles_desc),
                 hasDot = activeSidePanel == PlayerSidePanelType.SUBTITLES || subtitlesActive,
@@ -1301,7 +1319,7 @@ fun PlayerActionDock(
             // Video Quality Button
             if (onOpenQuality != null) {
                 val (qIcon, _) = resolveQualityIconAndLabel(selectedQuality)
-                DockBareIcon(
+                DockGlassIcon(
                     iconRes = qIcon,
                     contentDescription = stringResource(R.string.player_video_quality_desc),
                     hasDot = activeSidePanel == PlayerSidePanelType.VIDEO_QUALITY,
@@ -1313,7 +1331,7 @@ fun PlayerActionDock(
             }
 
             // 3. Sources ("Stream") Button
-            DockBareIcon(
+            DockGlassIcon(
                 iconRes = R.drawable.ic_player_sources,
                 contentDescription = stringResource(R.string.player_stream_sources_desc),
                 hasDot = activeSidePanel == PlayerSidePanelType.SOURCES,
@@ -1325,7 +1343,7 @@ fun PlayerActionDock(
 
             // 4. Episodes (TV Series only, hidden for movies)
             if (isTvSeries) {
-                DockBareIcon(
+                DockGlassIcon(
                     iconRes = R.drawable.ic_player_episodes,
                     contentDescription = stringResource(R.string.player_episodes),
                     hasDot = isEpisodeSelectorOpen,
@@ -1337,7 +1355,7 @@ fun PlayerActionDock(
             }
 
             // 5. Settings / Tuning
-            DockBareIcon(
+            DockGlassIcon(
                 iconRes = R.drawable.ic_player_tuning,
                 contentDescription = stringResource(R.string.player_settings_desc),
                 hasDot = activeSidePanel == PlayerSidePanelType.SETTINGS ||
@@ -1379,7 +1397,7 @@ fun PlayerActionDock(
                     )
 
                     if (onOpenPip != null) {
-                        DockBareIcon(
+                        DockGlassIcon(
                             iconRes = R.drawable.ic_player_pip,
                             contentDescription = stringResource(R.string.player_pip_desc),
                             hasDot = false,
@@ -1388,7 +1406,7 @@ fun PlayerActionDock(
                     }
 
                     if (onOpenExternalPlayer != null) {
-                        DockBareIcon(
+                        DockGlassIcon(
                             iconRes = R.drawable.ic_player_external,
                             contentDescription = stringResource(R.string.player_open_external_desc),
                             hasDot = false,
@@ -1397,7 +1415,7 @@ fun PlayerActionDock(
                     }
 
                     if (onOpenCast != null) {
-                        DockBareIcon(
+                        DockGlassIcon(
                             iconRes = R.drawable.ic_player_cast,
                             contentDescription = stringResource(R.string.player_cast_device_desc),
                             hasDot = false,
@@ -1406,7 +1424,7 @@ fun PlayerActionDock(
                     }
 
                     if (onOpenInfo != null) {
-                        DockBareIcon(
+                        DockGlassIcon(
                             icon = Icons.Outlined.Info,
                             contentDescription = stringResource(R.string.player_info_desc),
                             hasDot = false,
@@ -1498,7 +1516,7 @@ fun PlayerActionDock(
  * Long press shows an unclipped Popup tooltip pill for 1.5s.
  */
 @Composable
-private fun DockBareIcon(
+private fun DockGlassIcon(
     icon: ImageVector? = null,
     iconRes: Int? = null,
     contentDescription: String,
@@ -1508,14 +1526,18 @@ private fun DockBareIcon(
     var showTooltip by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val press = rememberLiquidPressState()
+    val progress = animateLiquidPressProgress(press.isPressed)
 
     Box(
         modifier = Modifier
-            .size(Dimens.minTouchTarget)
+            .size(PlayerTokens.TouchTargetMin)
             .semantics {
                 this.contentDescription = contentDescription
             }
             .playerPressable(
+                pressState = press,
+                liquidSwellScale = EuthopiarMotionTokens.LiquidButtonSwellScaleCircle,
                 role = Role.Button,
                 onClickLabel = contentDescription,
                 onLongClick = {
@@ -1530,6 +1552,8 @@ private fun DockBareIcon(
         contentAlignment = Alignment.Center
     ) {
         Column(
+            modifier = Modifier.size(PlayerTokens.SizeExpanderCircle)
+                .videoOverlayGlass(PlayerTokens.RadiusCircle, pressState = press, pressProgress = progress),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {

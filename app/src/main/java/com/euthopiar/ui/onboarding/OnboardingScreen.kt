@@ -3329,7 +3329,6 @@ private fun OnboardingLivePreviewCard(
     isLoading: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val reduceMotion = LocalReduceMotion.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val isLiquidGlass = glassStyle == GlassStyle.LIQUID
@@ -3441,198 +3440,212 @@ private fun OnboardingLivePreviewCard(
 
             Spacer(modifier = Modifier.height(Dimens.spacing12))
 
-            // Fixed 160 dp stage; GPU scales the poster row smoothly with zero relayout
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp)
-                    .clip(ShapeS),
-                contentAlignment = Alignment.TopStart,
-            ) {
-                Row(
+            OnboardingPosterRail(itemsToRender, animatedScaleFactor, isRtl)
+            Spacer(modifier = Modifier.height(Dimens.spacing12))
+            OnboardingMiniNav(isLiquidGlass, reduceMotion, isRtl)
+        }
+    }
+}
+
+// Keep the nested inline layouts in separate methods to avoid invalid DEX moves on API 33.
+@Composable
+private fun OnboardingPosterRail(
+    itemsToRender: List<ShowcasePosterItem>,
+    animatedScaleFactor: Float,
+    isRtl: Boolean
+) {
+    val context = LocalContext.current
+    // Fixed 160 dp stage; GPU scales the poster row smoothly with zero relayout
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(160.dp)
+            .clip(ShapeS),
+        contentAlignment = Alignment.TopStart,
+    ) {
+        Row(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .graphicsLayer {
+                    scaleX = animatedScaleFactor
+                    scaleY = animatedScaleFactor
+                    transformOrigin = TransformOrigin(if (isRtl) 1f else 0f, 0f)
+                },
+            horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
+            verticalAlignment = Alignment.Top,
+        ) {
+            val previewPlaceholderBrush = remember {
+                Brush.verticalGradient(
+                    0.0f to Color(0xFF1A1D26),
+                    0.55f to Color(0xFF12141C),
+                    1.0f to Color(0xFF0C0E14),
+                )
+            }
+            itemsToRender.forEach { item ->
+                Box(
                     modifier = Modifier
-                        .horizontalScroll(rememberScrollState())
-                        .graphicsLayer {
-                            scaleX = animatedScaleFactor
-                            scaleY = animatedScaleFactor
-                            transformOrigin = TransformOrigin(if (isRtl) 1f else 0f, 0f)
-                        },
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.spacing8),
-                    verticalAlignment = Alignment.Top,
+                        .size(width = 104.dp, height = 156.dp)
+                        .clip(ShapeS)
+                        .background(previewPlaceholderBrush)
+                        .border(
+                            width = Dimens.HairlineWidth,
+                            color = EuthopiarColors.HairlineBorder,
+                            shape = ShapeS,
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    val previewPlaceholderBrush = remember {
-                        Brush.verticalGradient(
-                            0.0f to Color(0xFF1A1D26),
-                            0.55f to Color(0xFF12141C),
-                            1.0f to Color(0xFF0C0E14),
+                    if (item.posterUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(item.posterUrl)
+                                .crossfade(Motion.DurationEnter)
+                                .build(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
                         )
-                    }
-                    itemsToRender.forEach { item ->
-                        Box(
-                            modifier = Modifier
-                                .size(width = 104.dp, height = 156.dp)
-                                .clip(ShapeS)
-                                .background(previewPlaceholderBrush)
-                                .border(
-                                    width = Dimens.HairlineWidth,
-                                    color = EuthopiarColors.HairlineBorder,
-                                    shape = ShapeS,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (item.posterUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(item.posterUrl)
-                                        .crossfade(Motion.DurationEnter)
-                                        .build(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
                     }
                 }
             }
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.height(Dimens.spacing12))
+@Composable
+private fun OnboardingMiniNav(isLiquidGlass: Boolean, reduceMotion: Boolean, isRtl: Boolean) {
+    // Interactive Mini Bottom Navigation Bar reflecting Liquid vs Frosted styling
+    var activePreviewTab by remember { mutableIntStateOf(0) }
+    val miniNavView = LocalView.current
+    val previewTabs = listOf(
+        EuthopiarIcons.Home.outlined to stringResource(R.string.onboarding_preview_tab_home),
+        EuthopiarIcons.Search.outlined to stringResource(R.string.onboarding_preview_tab_search),
+        EuthopiarIcons.Library.outlined to stringResource(R.string.onboarding_preview_tab_library),
+        EuthopiarIcons.Profile.outlined to stringResource(R.string.onboarding_preview_tab_profile),
+    )
+    var miniTrackWidthPx by remember { mutableIntStateOf(0) }
+    val miniLensIndex by animateFloatAsState(
+        targetValue = activePreviewTab.toFloat(),
+        animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringSnappy,
+        label = "miniNavLensIndex",
+    )
+    val miniNavContainerBg = Color.White.copy(alpha = if (isLiquidGlass) 0.11f else 0.06f)
+    val liquidSpecularBorderBrush = remember {
+        Brush.linearGradient(
+            0.0f to Color.White.copy(alpha = 0.36f),
+            0.5f to Color.White.copy(alpha = 0.14f),
+            1.0f to Color.White.copy(alpha = 0.24f),
+        )
+    }
+    val liquidLensBrush = remember {
+        Brush.verticalGradient(
+            0.0f to Color.White.copy(alpha = 0.94f),
+            1.0f to Color.White.copy(alpha = 0.72f),
+        )
+    }
 
-            // Interactive Mini Bottom Navigation Bar reflecting Liquid vs Frosted styling
-            var activePreviewTab by remember { mutableIntStateOf(0) }
-            val miniNavView = LocalView.current
-            val previewTabs = listOf(
-                EuthopiarIcons.Home.outlined to stringResource(R.string.onboarding_preview_tab_home),
-                EuthopiarIcons.Search.outlined to stringResource(R.string.onboarding_preview_tab_search),
-                EuthopiarIcons.Library.outlined to stringResource(R.string.onboarding_preview_tab_library),
-                EuthopiarIcons.Profile.outlined to stringResource(R.string.onboarding_preview_tab_profile),
-            )
-            var miniTrackWidthPx by remember { mutableIntStateOf(0) }
-            val miniLensIndex by animateFloatAsState(
-                targetValue = activePreviewTab.toFloat(),
-                animationSpec = if (reduceMotion) snap() else EuthopiarMotionTokens.SpringSnappy,
-                label = "miniNavLensIndex",
-            )
-            val miniNavContainerBg = Color.White.copy(alpha = if (isLiquidGlass) 0.11f else 0.06f)
-            val liquidSpecularBorderBrush = remember {
-                Brush.linearGradient(
-                    0.0f to Color.White.copy(alpha = 0.36f),
-                    0.5f to Color.White.copy(alpha = 0.14f),
-                    1.0f to Color.White.copy(alpha = 0.24f),
-                )
-            }
-            val liquidLensBrush = remember {
-                Brush.verticalGradient(
-                    0.0f to Color.White.copy(alpha = 0.94f),
-                    1.0f to Color.White.copy(alpha = 0.72f),
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(Dimens.spacing56)
-                    .clip(ShapeM)
-                    .background(miniNavContainerBg)
-                    .then(
-                        if (isLiquidGlass) {
-                            Modifier.border(
-                                width = Dimens.HairlineWidth,
-                                brush = liquidSpecularBorderBrush,
-                                shape = ShapeM,
-                            )
-                        } else {
-                            Modifier.border(
-                                width = Dimens.HairlineWidth,
-                                color = EuthopiarColors.HairlineBorder,
-                                shape = ShapeM,
-                            )
-                        },
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(Dimens.spacing56)
+            .clip(ShapeM)
+            .background(miniNavContainerBg)
+            .then(
+                if (isLiquidGlass) {
+                    Modifier.border(
+                        width = Dimens.HairlineWidth,
+                        brush = liquidSpecularBorderBrush,
+                        shape = ShapeM,
                     )
-                    .padding(Dimens.spacing4),
-                contentAlignment = Alignment.Center,
-            ) {
+                } else {
+                    Modifier.border(
+                        width = Dimens.HairlineWidth,
+                        color = EuthopiarColors.HairlineBorder,
+                        shape = ShapeM,
+                    )
+                },
+            )
+            .padding(Dimens.spacing4),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { miniTrackWidthPx = it.width },
+        ) {
+            if (miniTrackWidthPx > 0) {
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .onSizeChanged { miniTrackWidthPx = it.width },
-                ) {
-                    if (miniTrackWidthPx > 0) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(1f / previewTabs.size)
-                                .fillMaxHeight()
-                                .graphicsLayer {
-                                    val segW = miniTrackWidthPx.toFloat() / previewTabs.size
-                                    translationX = if (isRtl) -(miniLensIndex * segW) else (miniLensIndex * segW)
-                                }
-                                .clip(ShapeS)
-                                .then(
-                                    if (isLiquidGlass) {
-                                        Modifier
-                                            .background(liquidLensBrush)
-                                            .border(
-                                                width = Dimens.HairlineWidth,
-                                                color = Color.White.copy(alpha = 0.95f),
-                                                shape = ShapeS,
-                                            )
-                                    } else {
-                                        Modifier.background(Color.White.copy(alpha = 0.78f))
-                                    },
-                                ),
-                        )
-                    }
+                        .fillMaxWidth(1f / previewTabs.size)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            val segW = miniTrackWidthPx.toFloat() / previewTabs.size
+                            translationX = if (isRtl) -(miniLensIndex * segW) else (miniLensIndex * segW)
+                        }
+                        .clip(ShapeS)
+                        .then(
+                            if (isLiquidGlass) {
+                                Modifier
+                                    .background(liquidLensBrush)
+                                    .border(
+                                        width = Dimens.HairlineWidth,
+                                        color = Color.White.copy(alpha = 0.95f),
+                                        shape = ShapeS,
+                                    )
+                            } else {
+                                Modifier.background(Color.White.copy(alpha = 0.78f))
+                            },
+                        ),
+                )
+            }
 
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.SpaceAround,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        previewTabs.forEachIndexed { index, (icon, label) ->
-                            val isActive = activePreviewTab == index
-                            val tabTextColor by animateColorAsState(
-                                targetValue = if (isActive) EuthopiarColors.TextDark else EuthopiarColors.TextWhite72,
-                                animationSpec = if (reduceMotion) snap() else tween(Motion.DurationMicro),
-                                label = "miniTabTextColor_$index",
-                            )
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                previewTabs.forEachIndexed { index, (icon, label) ->
+                    val isActive = activePreviewTab == index
+                    val tabTextColor by animateColorAsState(
+                        targetValue = if (isActive) EuthopiarColors.TextDark else EuthopiarColors.TextWhite72,
+                        animationSpec = if (reduceMotion) snap() else tween(Motion.DurationMicro),
+                        label = "miniTabTextColor_$index",
+                    )
 
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(Dimens.minTouchTarget)
-                                    .clip(ShapeS)
-                                    .clickable(
-                                        indication = null,
-                                        interactionSource = remember { MutableInteractionSource() },
-                                    ) {
-                                        miniNavView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
-                                        activePreviewTab = index
-                                    }
-                                    .padding(horizontal = Dimens.spacing4),
-                                contentAlignment = Alignment.Center,
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(Dimens.minTouchTarget)
+                            .clip(ShapeS)
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { MutableInteractionSource() },
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(Dimens.spacing2),
-                                ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = label,
-                                        tint = tabTextColor,
-                                        modifier = Modifier.size(Dimens.iconM),
-                                    )
-                                    Text(
-                                        text = label,
-                                        style = AppTypography.labelSmall.copy(
-                                            fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
-                                            color = tabTextColor,
-                                        ),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                miniNavView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                                activePreviewTab = index
                             }
+                            .padding(horizontal = Dimens.spacing4),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(Dimens.spacing2),
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = label,
+                                tint = tabTextColor,
+                                modifier = Modifier.size(Dimens.iconM),
+                            )
+                            Text(
+                                text = label,
+                                style = AppTypography.labelSmall.copy(
+                                    fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
+                                    color = tabTextColor,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
