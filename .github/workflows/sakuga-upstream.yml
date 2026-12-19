@@ -1,0 +1,57 @@
+name: Review Euthopiar upstream
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency: sakuga-upstream
+jobs:
+  candidate:
+    if: github.repository == 'harshsinghalh/Euthopiar' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      branch: ${{ steps.merge.outputs.branch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Merge in an isolated branch
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash edition/integrate.sh
+      - name: Open or reuse a review request
+        if: steps.merge.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.merge.outputs.branch }}
+        run: |
+          if ! git ls-remote --exit-code --heads origin "$BRANCH"; then
+            git push origin "HEAD:refs/heads/$BRANCH"
+          fi
+          if [ -z "$(gh pr list --head "$BRANCH" --state all --json number --jq '.[0].number // empty')" ]; then
+            gh pr create --base main --head "$BRANCH" --draft --title "Review $BRANCH" --body "Review the integration and the validation job on this sync run. Publishing is separate."
+          fi
+      - name: Report conflicts and permission failures once
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM: ${{ steps.merge.outputs.upstream }}
+        run: |
+          title="Euthopiar integration blocked ${UPSTREAM:0:12}"
+          if [ -z "$(gh issue list --search "$title in:title" --json number --jq '.[0].number // empty')" ]; then
+            gh issue create --title "$title" --body "Review the failed integration at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. No release was made."
+          fi
+  validate:
+    needs: candidate
+    if: needs.candidate.outputs.branch != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/sakuga-check.yml
+    with:
+      ref: ${{ needs.candidate.outputs.branch }}

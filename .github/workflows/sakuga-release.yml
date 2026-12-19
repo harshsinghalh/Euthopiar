@@ -1,0 +1,132 @@
+name: Publish signed Sakuga APK
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Exact tag from python3 edition/guard.py
+        type: string
+        required: true
+      soak_report:
+        description: URL of reviewed device endurance results (required for stable)
+        type: string
+        required: false
+permissions:
+  contents: read
+concurrency: sakuga-release
+jobs:
+  checks:
+    if: github.repository == 'harshsinghalh/Euthopiar' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/sakuga-check.yml
+    with:
+      ref: ${{ github.sha }}
+  assemble:
+    runs-on: ubuntu-latest
+    needs: checks
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Check tag and assemble unsigned APK
+        env:
+          TAG: ${{ inputs.tag }}
+          SOAK: ${{ inputs.soak_report }}
+        run: |
+          set -eu
+          python3 edition/guard.py "$TAG"
+          if grep -qx channel=stable sakuga.properties && [[ "$SOAK" != https://github.com/harshsinghalh/Euthopiar/* ]]; then
+            echo "Stable builds require a reviewed endurance report in this repository."
+            exit 1
+          fi
+          bash gradlew :app:assembleRelease --no-daemon --max-workers=2
+          mkdir staged
+          cp app/build/outputs/apk/release/*unsigned.apk staged/unsigned.apk
+          cp edition/signer.sha256 staged/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-${{ github.sha }}
+          path: staged
+          retention-days: 2
+  sign:
+    runs-on: ubuntu-latest
+    needs: assemble
+    environment: sakuga-signing
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-${{ github.sha }}
+      - name: Sign the already tested build and verify the certificate
+        env:
+          KS_B64: ${{ secrets.SAKUGA_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.SAKUGA_STORE_PASSWORD }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          test -n "$KS_B64" && test -n "$KS_PASS" || { echo "Missing signing credentials"; exit 1; }
+          umask 077
+          ks="$RUNNER_TEMP/signing.p12"
+          trap 'rm -f "$ks"' EXIT
+          printf %s "$KS_B64" | base64 -d > "$ks"
+          apk="Euthopiar-Sakuga-${TAG#v}.apk"
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$tools/apksigner" sign --ks "$ks" --ks-key-alias sakuga --ks-pass env:KS_PASS --out "$apk" unsigned.apk
+          "$tools/apksigner" verify --print-certs "$apk" > cert.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $(cat signer.sha256)" cert.txt
+          "$tools/aapt" dump badging "$apk" > package.txt
+          grep -F "package: name='com.euthopiar.sakuga'" package.txt | grep -F "versionName='${TAG#v}'"
+          ! grep -q '^application-debuggable' package.txt
+          sha256sum "$apk" > "$apk.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-${{ github.sha }}
+          path: Euthopiar-Sakuga-*
+          retention-days: 2
+  install:
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-${{ github.sha }}
+      - run: sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: default
+          script: bash edition/device.sh Euthopiar-Sakuga-*.apk com.euthopiar.sakuga 10
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: signed-apk-smoke
+          path: device-results/
+  publish:
+    needs: install
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-${{ github.sha }}
+      - name: Publish a new immutable version
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum -c *.apk.sha256
+          if gh release view "$TAG" >/dev/null 2>&1; then exit 1; fi
+          args=()
+          if [[ "$TAG" == *-beta || "$TAG" == *-nightly ]]; then args+=(--prerelease); fi
+          gh release create "$TAG" *.apk *.apk.sha256 --target "$GITHUB_SHA" --title "Euthopiar Sakuga $TAG" --generate-notes "${args[@]}"
