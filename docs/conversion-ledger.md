@@ -407,3 +407,32 @@ IN_PROGRESS. The desktop build reuses the Android preset definitions, style conf
 - Local packaged X11 tests with FFmpeg-generated video and an embedded timed text track observed the same yellow preset in the live player and preview. The separate offline run exercised Ctrl+S, changing and saving the preset, restoring Original, cancelling back to the saved preset, MPRIS and Escape cleanup. The equivalent assertions are in `tests/stress/x11.py`.
 
 - Final local `EUTHOPIAR_EXTERNAL_MPV=1 scripts/run-stress-matrix.sh` on a 1440×960 Xvfb passed 65 tests in the Linux build (one Windows-specific skip), including encrypted profile restart and isolation. Build successful in 48 seconds. Room 8 matched Android DDL.
+
+### Hosted verification and re-download for 5d4acbb
+
+[Desktop workflow 50586022202](https://github.com/harshsinghalh/Euthopiar/actions/runs/50586022202) succeeded. [Desktop draft](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-95a73b96cdcbc1edd532) and [Android regression draft](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-ea9a6dd6de620e8fdb06) are unpublished. Android build inputs match e709a60.
+
+| Platform | Outcome | Scope |
+| --- | --- | --- |
+| Ubuntu 24.04 x64 and ARM64 | VERIFIED | 65 passes each, one Windows-only skip each. Play, style preview, save, restore Original and cancel were exercised on the packaged application online and offline. MPRIS and Room v8 checks passed. |
+| Ubuntu 22.04 x64 | VERIFIED | Install, launch, offline caption UI, low storage on noexec and uninstall. |
+| Fedora 45 x64 | VERIFIED | Container install, runtime probe and uninstall. SELinux enforcing and GPU rendering remain BLOCKED_ENV. |
+| Windows Server 2025 x64 and Windows 11 ARM64 | VERIFIED | 63 passes each, three Linux-only skips each. Native preset apply/reset, encrypted restart, live system media commands and per-user MSI checks. Interactive caption panel rendering on physical Windows hardware is BLOCKED_ENV. |
+
+- Linux also passed the three-launch cache recovery scenario and independent mDNS, directed UDP, pairing and bidirectional WebSocket checks on the Docker bridge. Windows native probes loaded the new bridge on both architectures. Native playback tests include DASH and HLS with headers.
+- `gh api 'repos/harshsinghalh/Euthopiar/releases?per_page=60'` and individual asset downloads produced 18 files for 5d4acbb, 1,401,698,064 bytes. Both CPU sets include DEB, RPM, AppImage, tar.gz, tar.zst, per-user MSI, EXE and portable ZIP. DEVELOPMENT.txt and SHA256SUMS.txt complete the set. Both APKs and the Android checksum file from the unchanged Android draft were also rehashed.
+- Ran the independent local checks `python3 -I ../work/smtc-download.py`, `python3 -I ../work/smtc-check-hosted.py`, `python3 -I ../work/smtc-archives.py`, `python3 -I ../work/smtc-audit.py ../work/qa-5d4acbb`, `python3 -I ../work/smtc-linux-compare.py` and `python3 -I ../work/smtc-win-compare.py` against the new asset IDs. All 21 SHA-256 digests and both checksum manifests matched. Portable archives had the expected CPU, JBR 25.0.5.1, app and shared caption classes, JNA, avatars and portable data markers. Both Windows bridge DLLs were identical to the verified 2102f6d builds. Each installer payload matched its portable files aside from jpackage metadata, and Linux payloads matched aside from the RPM section differences described above.
+- `dpkg-deb -x` on the downloaded amd64 package followed by `usr/bin/euthopiar --check-runtime` returned SQLite 3.50.1, libmpv 0.40.0 and FFmpeg 7.1.5. `python3 tests/stress/subtitle_fonts.py "$dir/opt/Euthopiar/lib/app/resources/subtitle-fonts"` passed SRT, ASS and WebVTT.
+
+- `EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- python3 tests/stress/x11.py --isolated-xvfb "$dir/usr/bin/euthopiar" --offline` under Xvfb passed against that downloaded DEB. It covered embedded text, preset save, Original, cancellation and restoration, playback with the server offline, media commands, single instance, clean exit, WAL and recorded progress at 2,458 ms.
+
+### Independent uncached Android regression for 5d4acbb
+
+VERIFIED for JVM tests and APK assembly. Android device playback and on-device upgrades remain BLOCKED_ENV without a device or emulator. Used a fresh `git archive 5d4acbb` extraction, isolated SDK user directory and debug signing identity, JBR 21 and the existing dependency cache. `bash scripts/setup-robolectric.sh` verified all six pinned JAR and POM files.
+
+1. With the test-only Trakt client ID in the disposable export, `bash gradlew clean :core:testDebugUnitTest --offline --max-workers=2 --no-build-cache` succeeded in 1m34s. XML reported 247 tests across 32 suites, zero failures, errors or skips.
+2. Moved the temporary local.properties out of the source tree. `bash gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleRelease --offline --max-workers=2 --no-build-cache --continue` succeeded in 12m05s. XML reported 333 tests across 56 suites, zero failures, errors or skips. Both unit-test tasks and minifyReleaseWithR8 executed. Neither build log contained FROM-CACHE.
+3. `bash scripts/check-android-packages.sh` with the checkout Git directory for revision lookup verified v2 signatures, both checksums and absence of the fixture value from DEX. Both APKs passed ZIP integrity. `aapt2 dump badging` returned com.euthopiar 1.9.2 (23), minimum SDK 26 and target 35.
+4. Compared SHA-256 of uncompressed entries against the [existing Android draft](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-ea9a6dd6de620e8fdb06). All 1,385 debug entries and 988 of 989 minified entries matched. Only META-INF/version-control-info.textproto varied. The hosted build records e709a60 and the local archive lacks a .git directory. All DEX, native code, assets and resources matched. No new Android publication was needed.
+
+R8 8.7.18 emitted the same 127 Kotlin metadata warnings as the earlier Android build. The Android project uses AGP 8.7.3 and Kotlin 2.0.21. Reading the Kotlin module headers in the existing Nuvio engine and QuickJS libraries showed metadata version 2.3.0. The warnings do not identify every affected class. The Android toolchain, vendored libraries and compiler options remain unchanged. No warning was filtered.

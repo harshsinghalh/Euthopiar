@@ -178,3 +178,9 @@ The upstream JAR's license file declares `Apache-2.0 OR LGPL-2.1-or-later`. The 
 The Linux playback worker uses the unmodified Noto Emoji variable font from [Google Fonts revision b979dba](https://github.com/google/fonts/tree/b979dba422e445492b0eb9951ac52ee0b4d648c3/ofl/notoemoji). The filename in this repository is `NotoEmoji.ttf`. The upstream filename is `NotoEmoji[wght].ttf`.
 
 Copyright 2013 Google LLC. Distributed under the SIL Open Font License 1.1. The [complete license](../packaging/linux/subtitle-fonts/OFL.txt) travels with the font in lib/app/resources/subtitle-fonts. The Linux package test verifies SHA-256 `de6c18832938afc99caf132b39d6a30a19bac7f2e812e28db2535b4608d27551` for the font and `79d348cb5161481f603dcda564fb129a9b2c11d7012dcad820af045fed75c020` for the packaged license. The license copy omits a trailing space on line 21 of the upstream text. This permission applies to the font. Project and media redistribution still require the separate reviews above.
+
+## Windows system media bridge
+
+The Windows app builds `app/euthopiar_smtc.dll` from `native/windows-media/controls.cpp` using the Windows SDK C++/WinRT projection and the static MSVC runtime. Its API imports resolve to Windows components, including COM and OLE Automation. It does not link libmpv or FFmpeg. The bridge is included in each Windows package. The controller built from `tests/stress/smtc-observer.cpp` is a test tool and must remain outside the image.
+
+The Windows SDK and Visual Studio are build prerequisites. Check the applicable SDK terms and Visual Studio redistribution rights for the build environment before public distribution. The bridge adds no codec redistribution permission. Windows development packages continue to use an external, user-supplied libmpv runtime.
