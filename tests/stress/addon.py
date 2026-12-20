@@ -77,7 +77,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         root = Path(folder)
         generate(root / "poster.png", "-frames:v", "1")
-        generate(root / "test.mp4", "-c:v", "mpeg4", "-movflags", "+faststart")
+        subtitle = root / "sample.srt"
+        subtitle.write_text("1\n00:00:00,100 --> 00:00:19,950\nA sky full of stars\n", encoding="utf-8")
+        generate(root / "test.mp4", "-i", str(subtitle), "-map", "0:v", "-map", "1:s", "-c:s", "mov_text",
+                 "-disposition:s:0", "default", "-c:v", "mpeg4", "-movflags", "+faststart")
         base = "http://127.0.0.1:" + str(server.server_port)
         media = {"id": "tt123", "name": "Decoder test", "year": "2026", "type": "movie",
                  "poster": base + "/poster.png", "background": base + "/poster.png",

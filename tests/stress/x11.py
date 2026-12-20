@@ -174,6 +174,24 @@ def test(binary, folder, offline, low=False):
             else:
                 xdo("key", "space")
             time.sleep(.5)
+            if not low:
+                def logged(message):
+                    return (folder/"app.log").read_text().count("event=" + message)
+                xdo("key", "ctrl+s")
+                time.sleep(.9)
+                click(1092, 262)  # Yellow outlined preset
+                wait_for(lambda: logged("caption_style_applied mode=custom"), "native caption override", 8)
+                time.sleep(.5)
+                click(1215, 760)
+                wait_for(lambda: logged("caption_preferences_saved"), "persist caption style", 8)
+                xdo("key", "ctrl+s")
+                time.sleep(.7)
+                click(1224, 80)  # Original
+                wait_for(lambda: logged("caption_style_applied mode=original"), "restore authored styling", 8)
+                xdo("key", "Escape")
+                wait_for(lambda: logged("caption_style_applied mode=custom") >= 2, "cancel restores saved style", 8)
+                assert not logged("caption_property_") and not logged("caption_restore_failed")
+                print("PASS native caption preview, save, original, cancel and restore", flush=True)
             marker = cached/"p2p"/"active"
             marker.write_bytes(b"session")
             xdo("key", "Escape")

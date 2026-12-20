@@ -32,6 +32,9 @@ internal class BufferedEngine(private val cache: DesktopCache, private val creat
         player = create()
         val state = last
         player.play(original.copy(positionMs = state?.positionMs?.takeIf { it > 0 } ?: original.positionMs))
+        customCaptions?.let {
+            if (!player.captions(it)) System.err.println("event=caption_style_failed source=buffer_fallback")
+        }
         if (state != null) {
             player.adjust(Adjust(Parameter.Rate, state.rate))
             player.adjust(Adjust(Parameter.Volume, state.volume))
@@ -54,6 +57,14 @@ internal class BufferedEngine(private val cache: DesktopCache, private val creat
         }
         last = state
         return state
+    }
+
+    private var customCaptions: CaptionPreferences? = null
+
+    override fun captions(style: CaptionPreferences?): Boolean {
+        if (!player.captions(style)) return false
+        customCaptions = style
+        return true
     }
 
     override fun adjust(change: Adjust) = player.adjust(change)

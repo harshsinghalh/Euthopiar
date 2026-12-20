@@ -128,6 +128,7 @@ class Session(val host: DesktopHost, val profileId: String, val paths: AppPaths,
                 warning = "This title is unavailable for this profile."
                 return
             }
+            captionPanel = false
             playback = value
         }
 
@@ -203,6 +204,7 @@ class Session(val host: DesktopHost, val profileId: String, val paths: AppPaths,
     val debrid = com.euthopiar.core.debrid.DebridManager()
     private val settingsLock = Mutex()
     val commands = Channel<PlayerCommand>(capacity = 32)
+    var captionPanel by mutableStateOf(false)
     var stopping by mutableStateOf(false)
     var exiting by mutableStateOf(false)
     private val closed = AtomicBoolean()
@@ -430,6 +432,12 @@ private fun runDesktop(host: DesktopHost) = application(exitProcessOnExit = fals
         onPreviewKeyEvent = { event ->
             when {
                 event.type != KeyEventType.KeyDown -> false
+                session.playing != null && event.isCtrlPressed && event.key == Key.S -> {
+                    session.captionPanel = !session.captionPanel
+                    true
+                }
+                session.captionPanel && event.key == Key.Escape -> { session.captionPanel = false; true }
+                session.captionPanel -> false
                 event.key == Key.Escape -> {
                     if (state.placement == WindowPlacement.Fullscreen) fullscreen() else session.back()
                     true

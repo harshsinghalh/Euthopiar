@@ -32,7 +32,24 @@ enum class Control : PlayerCommand {
     EarlierAudio, LaterAudio, EarlierSubtitle, LaterSubtitle
 }
 
+@kotlinx.serialization.Serializable
+data class CaptionPreferences(
+    val fontSizeSp: Int = 18,
+    val color: String = "WHITE",
+    val font: String = "sans",
+    val bold: Boolean = true,
+    val edge: String = "drop_shadow",
+    val background: String = "none",
+    val opacity: Int = 60,
+    val animation: String = "fade",
+    val vertical: String = "bottom",
+    val horizontal: String = "center",
+    val offset: Int = 6
+)
+
 interface MediaEngine : AutoCloseable {
+    /** Null restores the media renderer's original options. */
+    fun captions(style: CaptionPreferences?): Boolean
     fun play(request: PlaybackRequest)
     fun control(action: Control)
     fun adjust(change: Adjust)

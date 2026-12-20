@@ -22,6 +22,12 @@ import kotlinx.coroutines.*
 fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
     val canvas = remember { Canvas().apply { background = java.awt.Color.BLACK; isFocusable = false } }
     var current by remember(selection) { mutableStateOf<PlaybackState?>(null) }
+    val scope = rememberCoroutineScope()
+    var savedStyle by remember(selection) { mutableStateOf(s.settings.captions) }
+    var preview by remember(selection, s.captionPanel) { mutableStateOf(savedStyle) }
+    val requestedStyle by rememberUpdatedState(if (s.captionPanel) preview else savedStyle)
+    var processedStyle by remember(selection) { mutableStateOf<CaptionPreferences?>(null) }
+    var failedStyle by remember(selection) { mutableStateOf(false) }
     LaunchedEffect(selection) {
         var next: Selection? = null
         try {
@@ -37,6 +43,15 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
                     SystemMedia { s.platform.integration(selection, handle) { s.commands.trySend(it).isSuccess } }.use { controls ->
                         var tick = 0
                         while (isActive && !s.stopping) {
+                            val requested = requestedStyle
+                            if (requested != processedStyle) {
+                                failedStyle = !engine.captions(requested)
+                                if (!failedStyle) {
+                                    val mode = if (requested == null) "original" else "custom"
+                                    System.err.println("event=caption_style_applied mode=$mode")
+                                }
+                                processedStyle = requested
+                            }
                             when (val action = s.commands.tryReceive().getOrNull()) {
                                 is Control -> engine.control(action)
                                 is Adjust -> engine.adjust(action)
@@ -115,9 +130,25 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
-        SwingPanel(modifier = Modifier.weight(1f).fillMaxWidth(), factory = {
-            JPanel(BorderLayout()).apply { add(canvas, BorderLayout.CENTER) }
-        })
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            SwingPanel(modifier = Modifier.weight(1f).fillMaxHeight(), factory = {
+                JPanel(BorderLayout()).apply { add(canvas, BorderLayout.CENTER) }
+            })
+            if (s.captionPanel) {
+                CaptionPanel(preview, failedStyle && processedStyle == preview, s.hasPreferences,
+                    s.busy || processedStyle != preview, { preview = it }, { s.captionPanel = false }) {
+                    val choice = preview
+                    scope.launch {
+                        s.task("The caption style could not be saved.") {
+                            if (s.hasPreferences) s.update { it.copy(captions = choice) }
+                            if (s.hasPreferences) System.err.println("event=caption_preferences_saved")
+                            savedStyle = choice
+                            s.captionPanel = false
+                        }
+                    }
+                }
+            }
+        }
         val state = current
         if (state != null && state.durationMs > 0) {
             LinearProgressIndicator({ (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) }, Modifier.fillMaxWidth())
@@ -129,6 +160,7 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
                 Control.Forward to "+10s", Control.Audio to "Audio", Control.Subtitle to "Subtitles")) {
                 TextButton({ s.commands.trySend(action) }) { Text(label) }
             }
+            TextButton({ s.captionPanel = !s.captionPanel }) { Text("Style") }
             if (selection.neighbor(1) != null) {
                 TextButton({ s.commands.trySend(Navigate.Next) }) { Text("Next episode") }
             }

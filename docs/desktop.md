@@ -6,7 +6,7 @@ These unsigned builds are for testing with a separate profile. They do not imple
 
 ## Try a build
 
-Maintainers can find the [desktop packages for 44fbcdd](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-e4c9914f63d4b19bbc22) and [Android regression APKs for e709a60](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-ea9a6dd6de620e8fdb06) in unpublished GitHub drafts. Both Android APKs use development signatures. Use a separate test device. Installing over an upstream build may fail because of a signing key mismatch. Keep your existing installation and data.
+Maintainers can find the [desktop packages for 2102f6d](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-6435b5e6e7217462439d) and [Android regression APKs for e709a60](https://github.com/harshsinghalh/Euthopiar/releases/tag/untagged-ea9a6dd6de620e8fdb06) in unpublished GitHub drafts. Both Android APKs use development signatures. Use a separate test device. Installing over an upstream build may fail because of a signing key mismatch. Keep your existing installation and data.
 
 Use a package from the [desktop workflow](https://github.com/harshsinghalh/Euthopiar/actions/workflows/desktop-release.yml?query=branch%3Adesktop-conversion). Download the artifact named `Euthopiar-development-<runner>` for your CPU. The checks artifacts contain reports. GitHub retains package artifacts for 14 days. An unpublished draft on the fork is visible only to maintainers. A package built on Ubuntu does not establish compatibility with every Debian, RPM or Arch system.
 
@@ -77,9 +77,24 @@ Secondary profiles store files under `profiles/<id>` in the corresponding data, 
 | Up or Down, M | Volume, mute |
 | F, Esc | Toggle fullscreen, exit or go back |
 | S, A | Cycle subtitle or audio tracks |
+| Ctrl+S during playback | Open or close caption styling |
 | [ and ] | Change playback speed |
 | Comma and period | Adjust audio delay |
 | Minus and equals | Adjust subtitle delay |
+
+## Caption styling
+
+Choose **Style** or press **Ctrl+S** while playing. Use **S** to cycle tracks. Pick one of the five presets or change text size, color, typeface, weight, edge, background, opacity, position, alignment and offset. Selecting a preset preserves placement. The player applies changes immediately to text captions. Select **Save style** to keep these preferences in your encrypted profile. Guest and Kids can apply changes for the current video only.
+
+Choose **Original** and save to restore the video's authored styling. Cancel or press Escape to discard an unsaved change. Original is the default. The preview uses Android's Compose caption renderer. Video uses libass, so installed fonts, background edges and effects can differ. Preset animations appear only in the preview. Image-based subtitles have their own appearance.
+
+## System media controls
+
+Linux exposes MPRIS on the session bus. Windows uses System Media Transport Controls for the playback window. During playback the OS can show the title, episode title, play state, speed and timeline. Other software in the same login session and the lock screen may display this information. The app sends no stream address, headers, account identifier or artwork URL to the system controls.
+
+Use the system controls or media keys to play, pause or stop. Previous and Next apply to adjacent episodes in the current selection. Rewind and fast-forward seek by ten seconds on seekable video. The OS chooses which buttons to display. A controller can also request a position within a seekable video or a speed from 0.25× to 4×.
+
+If Windows media services are unavailable, the player still accepts keyboard controls and requests that the system stay awake during playback. The log records `smtc_unavailable` with the failing operation and HRESULT when available. To check for a missing or mismatched bridge, use `--check-runtime`. The Windows preflight checks that `app/euthopiar_smtc.dll` loads and reports the expected interface version. Testing the actual controls requires a Windows session with the media service running.
 
 ## Data and privacy
 
@@ -130,7 +145,7 @@ EUTHOPIAR_EXTERNAL_MPV=1 RPM=1 APPIMAGE=1 xvfb-run -a -s '-screen 0 1440x960x24 
 EUTHOPIAR_DBUS_TEST=1 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x960x24 -nolisten tcp' python3 tests/stress/x11.py --isolated-xvfb desktop/build/compose/binaries/main/app/Euthopiar/bin/Euthopiar --offline
 ```
 
-Windows development builds require PowerShell 7.3+, matching JBR SDK, WiX 3.14.1, Visual Studio native tools including dumpbin, Python and FFmpeg. Windows ARM64 also uses CMake and an ARM64 C++ toolchain to build the SQLite JNI library.
+Windows development builds require PowerShell 7.3+, matching JBR SDK, WiX 3.14.1, CMake 3.21+, Visual Studio native tools including dumpbin, a current Windows SDK with C++/WinRT, Python and FFmpeg. Use the native x64 or ARM64 C++ toolchain for the system media bridge. ARM64 also builds the SQLite JNI library. The Windows tests use an interactive desktop session and the Windows media service.
 
 ```powershell
 $env:EUTHOPIAR_JBR = 'C:\Tools\jbrsdk-25'

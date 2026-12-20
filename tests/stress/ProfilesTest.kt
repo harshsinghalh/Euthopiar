@@ -25,6 +25,22 @@ class ProfilesTest {
 
     @AfterTest fun clean() = assertTrue(root.toFile().deleteRecursively())
 
+    @Test fun captionsBelongToTheirProfileAcrossRestart() = runBlocking {
+        val chosen = CaptionPreferences(fontSizeSp = 23, color = "WARM_CREAM")
+        val id = Profiles().use { store ->
+            store.open(vault())
+            store.save(PRIMARY_ID, PRIMARY_ID, master)
+            store.persist(PRIMARY_ID, store.settings(PRIMARY_ID).copy(captions = chosen))
+            store.save(PRIMARY_ID, null, kid)
+        }
+        assertFalse(Files.readAllBytes(file).decodeToString().contains("WARM_CREAM"))
+        Profiles().use { store ->
+            store.open(vault())
+            assertEquals(chosen, store.settings(PRIMARY_ID).captions)
+            assertNull(store.settings(id).captions)
+        }
+    }
+
     @Test fun keepLegacyLibraryPinsAndTombstonesThroughRestart() = runBlocking {
         var time = 1_000L
         val old = Settings(scale = "compact", playlistKey = "preserve", addons = listOf("https://example.invalid/manifest.json"))

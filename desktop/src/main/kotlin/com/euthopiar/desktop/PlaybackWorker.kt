@@ -98,6 +98,9 @@ internal class PlaybackWorker(window: Long) : MediaEngine {
 
     override fun poll() = Json.decodeFromString<PlaybackState>(exchange("poll"))
 
+    override fun captions(style: CaptionPreferences?) =
+        exchange("captions " + Json.encodeToString(style)).toBooleanStrict()
+
     override fun adjust(change: Adjust) {
         check(exchange(Json.encodeToString(change)) == "ok")
     }
@@ -144,6 +147,11 @@ private fun servePlayer(platform: Platform, window: Long, peer: SocketChannel) {
                 when (val command = input.readLine() ?: break) {
                     "poll" -> reply(Json.encodeToString(engine.poll()))
                     else -> {
+                        if (command.startsWith("captions ")) {
+                            val style = Json.decodeFromString<CaptionPreferences?>(command.substringAfter(' '))
+                            reply(engine.captions(style).toString())
+                            continue
+                        }
                         if (command.startsWith('{')) engine.adjust(Json.decodeFromString<Adjust>(command))
                         else engine.control(Control.valueOf(command))
                         reply("ok")

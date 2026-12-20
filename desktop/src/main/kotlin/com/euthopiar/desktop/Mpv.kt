@@ -14,6 +14,7 @@ internal interface LibMpv : Library {
     fun mpv_create(): Pointer?
     fun mpv_initialize(handle: Pointer): Int
     fun mpv_set_option_string(handle: Pointer, name: String, value: String): Int
+    fun mpv_set_property_string(handle: Pointer, name: String, value: String): Int
     fun mpv_get_property_string(handle: Pointer, name: String): Pointer?
     fun mpv_command(handle: Pointer, args: StringArray): Int
     fun mpv_wait_event(handle: Pointer, timeout: Double): Pointer
@@ -99,6 +100,14 @@ class Mpv(private val platform: Platform, private val windowId: Long? = null, pr
         val ptr = lib.mpv_get_property_string(handle, key) ?: return null
         return try { ptr.getString(0, "UTF-8") } finally { lib.mpv_free(ptr) }
     }
+
+    internal fun captionOption(key: String) = property("options/$key")
+
+    private val captionRenderer = NativeCaptions(::captionOption) { name, value ->
+        lib.mpv_set_property_string(handle, name, value)
+    }
+
+    override fun captions(style: CaptionPreferences?) = captionRenderer.apply(style)
 
     private fun command(vararg args: String) {
         val status = lib.mpv_command(handle, StringArray(args, "UTF-8"))

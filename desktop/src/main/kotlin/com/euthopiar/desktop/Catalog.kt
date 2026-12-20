@@ -15,6 +15,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class Settings(
+    val captions: CaptionPreferences? = null,
     val pairedTv: TvLink? = null,
     val tvRepositories: List<String> = emptyList(),
     val receiverId: String? = null,
