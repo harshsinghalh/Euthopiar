@@ -43,6 +43,9 @@ class SystemMedia(open: () -> MediaIntegration?) : AutoCloseable {
     }
 }
 
+internal val Selection.displayTitle: String
+    get() = listOfNotNull(item.title, episode?.title).distinct().joinToString(" · ")
+
 internal fun PlaybackState.active() = !finished && !paused && (durationMs > 0 || positionMs > 0 || decoder != null)
 
 internal interface WindowsPower : StdCallLibrary {

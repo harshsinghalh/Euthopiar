@@ -18,10 +18,10 @@ enum class Platform(val decoders: List<String>, val mpv: String) {
         Windows -> WindowsPlayers()
     }
 
-    fun integration(selection: Selection, send: (PlayerCommand) -> Boolean): MediaIntegration? =
+    fun integration(selection: Selection, windowId: Long, send: (PlayerCommand) -> Boolean): MediaIntegration? =
         when (this) {
             Linux -> LinuxMedia.open(selection, send)
-            Windows -> WindowsInhibitor()
+            Windows -> WindowsMedia.open(windowId, selection, send)
         }
 
     fun mediaEngine(windowId: Long): MediaEngine = when (this) {

@@ -113,6 +113,8 @@ def prepare(root, external_mpv=None):
     expected = {jna, sqlite, unix} if linux else {jna, sqlite}
     if found != expected:
         raise ValueError(f"Native library set mismatch: expected {expected}, found {found}")
+    if not linux and list(root.rglob("euthopiar_smtc.dll")) != [root / "app/euthopiar_smtc.dll"]:
+        raise ValueError("Missing or duplicate Windows System Media Transport Controls bridge")
     for binary in root.rglob("*"):
         if binary.is_file() and binary.suffix.lower() in ((".so",) if linux else (".exe", ".dll")):
             audit(binary, linux, env)

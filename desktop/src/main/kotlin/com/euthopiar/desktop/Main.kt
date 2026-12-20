@@ -376,6 +376,7 @@ fun main(args: Array<String>) {
                     println("event=sqlite_ready version=${it.getText(0)}")
                 }
             }
+            if (platform == Platform.Windows) verifyWindowsTransport()
             Mpv(platform, headless = true).use { println("event=media_ready version=${it.probe()}") }
         } catch (failure: LinkageError) {
             System.err.println("event=runtime_link_failed cause=${failure.javaClass.simpleName}")

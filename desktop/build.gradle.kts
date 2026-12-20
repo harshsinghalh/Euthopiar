@@ -41,6 +41,42 @@ dependencies {
     implementation(libs.desktop.ws)
     testImplementation(kotlin("test-junit"))
 }
+if (System.getProperty("os.name").startsWith("Windows")) {
+    val cpu = if (System.getProperty("os.arch").lowercase() in setOf("aarch64", "arm64")) "ARM64" else "x64"
+    val buildDir = layout.buildDirectory.dir("native-smtc/$cpu").get().asFile
+    val bridge = buildDir.resolve("Release/euthopiar_smtc.dll")
+    val observer = buildDir.resolve("Release/smtc_observer.exe")
+    val configureWindowsMedia by tasks.registering(Exec::class) {
+        inputs.file("../native/windows-media/CMakeLists.txt")
+        outputs.file(buildDir.resolve("CMakeCache.txt"))
+        commandLine("cmake", "-S", "../native/windows-media", "-B", buildDir, "-A", cpu)
+    }
+    val buildWindowsMedia by tasks.registering(Exec::class) {
+        dependsOn(configureWindowsMedia)
+        inputs.dir("../native/windows-media")
+        inputs.file("../tests/stress/smtc-observer.cpp")
+        outputs.files(bridge, observer)
+        commandLine("cmake", "--build", buildDir, "--config", "Release", "--parallel", "2")
+    }
+    tasks.withType<JavaExec>().configureEach {
+        dependsOn(buildWindowsMedia)
+        systemProperty("euthopiar.smtc.library", bridge.absolutePath)
+    }
+    tasks.test {
+        dependsOn(buildWindowsMedia)
+        inputs.files(bridge, observer)
+        systemProperty("euthopiar.smtc.observer", observer.absolutePath)
+        systemProperty("euthopiar.smtc.library", bridge.absolutePath)
+    }
+    tasks.matching { it.name == "createDistributable" || it.name == "createReleaseDistributable" }.configureEach {
+        val variant = if (name == "createDistributable") "main" else "main-release"
+        val destination = layout.buildDirectory.file("compose/binaries/$variant/app/Euthopiar/app/${bridge.name}")
+        dependsOn(buildWindowsMedia)
+        inputs.file(bridge)
+        outputs.file(destination)
+        doLast { bridge.copyTo(destination.get().asFile, overwrite = true) }
+    }
+}
 val needsWindowsArmSqlite = System.getProperty("os.name").startsWith("Windows") &&
     System.getProperty("os.arch").lowercase() in setOf("aarch64", "arm64")
 val sqliteResources = layout.buildDirectory.dir("native-sqlite/resources")
@@ -102,5 +138,8 @@ tasks.test {
     inputs.property("testExternalPlayer", providers.environmentVariable("EUTHOPIAR_EXTERNAL_MPV").orElse(""))
     providers.environmentVariable("EUTHOPIAR_TEST_SEGMENTS").orNull?.let { inputs.dir(it) }
     inputs.property("testVideo", providers.environmentVariable("EUTHOPIAR_TEST_VIDEO").orElse(""))
-    testLogging { events("failed", "skipped", "passed") }
+    testLogging {
+        events("failed", "skipped", "passed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }

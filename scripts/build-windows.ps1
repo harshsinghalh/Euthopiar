@@ -35,6 +35,7 @@ function Set-EuthopiarSignature([string]$FilePath) {
         signtool verify /pa $FilePath
     }
 }
+Set-EuthopiarSignature "$app/app/euthopiar_smtc.dll"
 Set-EuthopiarSignature "$app/Euthopiar.exe"
 $description = 'Euthopiar does not host, provide, or distribute media content; all metadata and streams come from third-party plugins and addons configured by the user.'
 $cpu = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()

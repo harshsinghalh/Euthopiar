@@ -34,7 +34,7 @@ fun Player(s: Session, selection: Selection, fullscreen: () -> Unit) {
                     if (selection.local != null) engine.play(PlaybackRequest(selection.local.toString(), positionMs = start, offline = true))
                     else engine.play(PlaybackRequest(requireNotNull(source.playableDirectUrl), source.headers, start,
                         source.externalSubtitles.firstOrNull()?.url, container = source.container))
-                    SystemMedia { s.platform.integration(selection) { s.commands.trySend(it).isSuccess } }.use { controls ->
+                    SystemMedia { s.platform.integration(selection, handle) { s.commands.trySend(it).isSuccess } }.use { controls ->
                         var tick = 0
                         while (isActive && !s.stopping) {
                             when (val action = s.commands.tryReceive().getOrNull()) {

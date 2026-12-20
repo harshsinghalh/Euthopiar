@@ -104,7 +104,7 @@ class LinuxMedia private constructor(
     override val metadata: Map<String, Variant<*>> get() = mapOf(
         "mpris:trackid" to Variant(track),
         "mpris:length" to Variant(state.durationMs * 1000),
-        "xesam:title" to Variant(listOfNotNull(selection.item.title, selection.episode?.title).distinct().joinToString(" · "))
+        "xesam:title" to Variant(selection.displayTitle)
     )
 
     private fun dispatch(command: PlayerCommand) {

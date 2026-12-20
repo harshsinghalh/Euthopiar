@@ -1276,3 +1276,9 @@ The original desktop stress entry point generated MPEG-TS HLS and fragmented MP4
 ## Linux subtitle font fallback
 
 Compose uses Skia and can draw the system color emoji font. Linux libmpv and libass use Fontconfig in the separate PlaybackWorker instead. A multilingual sample rendered U+1F680 correctly in Compose but as a missing glyph for SRT, ASS and WebVTT under Debian 13. mpv's sub=trace output showed no usable fallback even with Noto Color Emoji installed. Provide an unmodified SIL OFL outline font and select it only in the worker process. Preserve the caller's custom Fontconfig configuration, system settings and Android/Windows font loaders.
+
+## Windows system media controls at e3c74e5
+
+The Android manifest and Kotlin sources have no MediaSession or media button receiver to port. Android volume gestures in `app/src/main/java/com/euthopiar/ui/player/PlayerGestures.kt` use AudioManager directly. Keep Android and its Media3 bindings unchanged.
+
+On desktop, `Player.kt` already obtains the AWT video canvas handle, feeds `PlaybackState` through `SystemMedia` and consumes bounded `PlayerCommand` messages. `Platform.integration` opens `LinuxMedia` on Linux and only `WindowsInhibitor` on Windows. Add a Windows SDK C++/WinRT adapter for ISystemMediaTransportControlsInterop on the canvas's top-level HWND, on the existing media-controls thread. Bind title, transport buttons, rate and timeline to that session. Pass only display metadata to Windows. Preserve sleep inhibition if the media service is unavailable. Package the bridge for x64 and ARM64 with the matching app and check its PE imports. No new Android imports, protocol changes or credentials are required.
